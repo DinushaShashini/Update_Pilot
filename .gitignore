@@ -13,6 +13,7 @@ node_modules/
 
 # Production & Build outputs
 dist/
+frontend/api/_server.js
 build/
 out/
 .next/

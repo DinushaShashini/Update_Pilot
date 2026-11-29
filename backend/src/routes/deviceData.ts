@@ -7,6 +7,7 @@ import { getMatchReasonMetadata } from '../matching/reasons.js';
 import { matchDeviceApplications } from '../matching/service.js';
 import { buildReleaseInfo } from '../metadata/releaseInfo.js';
 import { connectLocalHostDevice, LOCAL_DEVICE_ID, triggerLocalWorkerTick } from '../localAgent/worker.js';
+import { isDatabaseConfigured } from '../config/env.js';
 
 export const deviceDataRouter = Router();
 
@@ -20,6 +21,14 @@ deviceDataRouter.get(
     const includeRemoved = req.query.includeRemoved === 'true' || req.query.includeRemoved === '1';
     const matchStatusFilter = req.query.matchStatus ? String(req.query.matchStatus).toLowerCase() : undefined;
     const updateStatusFilter = req.query.updateStatus ? String(req.query.updateStatus).toLowerCase() : undefined;
+
+    if (process.env.VERCEL && !isDatabaseConfigured) {
+      res.status(200).json({
+        success: true,
+        data: { total: 0, applications: [], items: [] },
+      });
+      return;
+    }
 
     try {
       if (!targetDeviceId) {
@@ -424,6 +433,11 @@ deviceDataRouter.get(
     let targetDeviceId = req.params.id ? String(req.params.id) : (req.query.deviceId ? String(req.query.deviceId) : null);
     const user = req.user!;
 
+    if (process.env.VERCEL && !isDatabaseConfigured) {
+      res.status(200).json({ success: true, data: [] });
+      return;
+    }
+
     try {
       if (!targetDeviceId) {
         const firstDevice = await prisma.device.findFirst({
@@ -530,6 +544,43 @@ deviceDataRouter.get(
   async (req: Request, res: Response): Promise<void> => {
     let targetDeviceId = req.params.id ? String(req.params.id) : (req.query.deviceId ? String(req.query.deviceId) : null);
     const user = req.user!;
+
+    if (process.env.VERCEL && !isDatabaseConfigured) {
+      res.status(200).json({
+        success: true,
+        data: {
+          totalApps: 0,
+          managedApps: 0,
+          unsupportedApps: 0,
+          updatesAvailableCount: 0,
+          upToDateCount: 0,
+          unknownUpdateCount: 0,
+          updatesAvailable: 0,
+          upToDate: 0,
+          unknownUpdates: 0,
+          pendingUpdatesCount: 0,
+          lastScanStatus: 'NEVER',
+          lastScanAt: null,
+          agentStatus: 'OFFLINE',
+          agentHostname: '—',
+          device: null,
+          metrics: {
+            total_apps_count: 0,
+            managed_apps_count: 0,
+            unsupported_apps_count: 0,
+            updates_available_count: 0,
+            up_to_date_count: 0,
+            unknown_update_count: 0,
+            pending_updates_count: 0,
+            last_scan_status: 'NEVER',
+            last_scan_at: null,
+          },
+          recentActivity: [],
+          quickPendingUpdates: [],
+        },
+      });
+      return;
+    }
 
     try {
       if (!targetDeviceId && req.path === '/overview') {
@@ -825,6 +876,11 @@ deviceDataRouter.get(
     let targetDeviceId = req.params.id ? String(req.params.id) : (req.query.deviceId ? String(req.query.deviceId) : null);
     const user = req.user!;
 
+    if (process.env.VERCEL && !isDatabaseConfigured) {
+      res.status(200).json({ success: true, data: [] });
+      return;
+    }
+
     try {
       if (!targetDeviceId) {
         const firstDevice = await prisma.device.findFirst({
@@ -939,6 +995,10 @@ deviceDataRouter.get(
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
     const user = req.user!;
+    if (process.env.VERCEL && !isDatabaseConfigured) {
+      res.status(200).json({ success: true, data: [] });
+      return;
+    }
     try {
       const devices = await prisma.device.findMany({
         where: { userId: user.id },
