@@ -30,7 +30,14 @@ if (resolvedDbUrl && !process.env.DATABASE_URL) {
 run('npm install --include=dev --no-audit --no-fund', backendDir);
 
 // 2. Generate Prisma Client inside backend (with native + rhel-openssl-3.0.x binary targets)
-run('npm run prisma:generate', backendDir);
+try {
+  run('npm run prisma:generate', backendDir);
+} catch (err) {
+  if (!fs.existsSync(path.join(backendDir, 'node_modules', '.prisma', 'client', 'index.js'))) {
+    throw err;
+  }
+  console.warn('ℹ Reusing existing generated Prisma client (Windows DLL file lock).');
+}
 
 // 3. Copy generated .prisma and @prisma packages into frontend/node_modules so @vercel/node bundles them cleanly
 for (const dirName of ['.prisma', '@prisma']) {
