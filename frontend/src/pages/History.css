@@ -3,8 +3,8 @@
 .history-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  max-width: 1200px;
+  gap: 20px;
+  max-width: 1220px;
   margin: 0 auto;
 }
 
@@ -17,16 +17,16 @@
 }
 
 .history-title-group h1 {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--text-main);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
 }
 
 .history-title-group p {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--text-muted);
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 /* Controls */
@@ -35,11 +35,12 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 16px 20px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-xs);
 }
 
 /* History Table */
@@ -48,7 +49,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-xs);
 }
 
 .history-table {
@@ -59,18 +60,18 @@
 }
 
 .history-table th {
-  background-color: var(--bg-surface);
+  background-color: var(--bg-subtle);
   color: var(--text-subtle);
   font-weight: 600;
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 12px 18px;
+  letter-spacing: 0.055em;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--border);
 }
 
 .history-table td {
-  padding: 16px 18px;
+  padding: 14px 16px;
   color: var(--text-main);
   border-bottom: 1px solid var(--border-subtle);
   vertical-align: middle;
@@ -78,6 +79,10 @@
 
 .history-table tr:last-child td {
   border-bottom: none;
+}
+
+.history-table tr:hover td {
+  background-color: var(--bg-subtle);
 }
 
 .event-title-cell {
@@ -89,28 +94,38 @@
   font-size: 11px;
   color: var(--text-subtle);
   font-family: var(--font-mono);
+  margin-top: 2px;
 }
 
 .event-target-cell {
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--info);
+  color: var(--text-muted);
 }
 
 .status-badge.succeeded {
   background-color: var(--success-bg);
   color: var(--success);
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  border: 1px solid var(--success-border);
+}
+.status-badge.succeeded::before {
+  background-color: var(--success-dot);
 }
 
 .status-badge.failed {
   background-color: var(--danger-bg);
-  color: #f87171;
-  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+}
+.status-badge.failed::before {
+  background-color: var(--danger);
 }
 
 .status-badge.rejected {
-  background-color: rgba(148, 163, 184, 0.1);
+  background-color: var(--bg-subtle);
   color: var(--text-muted);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid var(--border-strong);
+}
+.status-badge.rejected::before {
+  background-color: var(--text-subtle);
 }

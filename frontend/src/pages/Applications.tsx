@@ -230,9 +230,12 @@ export const Applications: React.FC = () => {
       const matchesSupport =
         matchStatusFilter === 'all' || effectiveMatch === matchStatusFilter;
 
+      const rawSrc = (app.source || '').toLowerCase();
       const matchesSource =
         sourceFilter === 'all' ||
-        (app.source && app.source.toLowerCase() === sourceFilter.toLowerCase());
+        rawSrc === sourceFilter.toLowerCase() ||
+        (sourceFilter === 'winget' && rawSrc === 'both') ||
+        (sourceFilter === 'local' && rawSrc === 'registry');
 
       return matchesSearch && matchesStatus && matchesSupport && matchesSource;
     });
@@ -545,7 +548,17 @@ export const Applications: React.FC = () => {
                         )}
                       </div>
                     </td>
-                    <td>{app.source || 'Local'}</td>
+                    <td>
+                      {!app.source
+                        ? 'Local'
+                        : app.source.toLowerCase() === 'winget' || app.source.toLowerCase() === 'both'
+                        ? 'WinGet'
+                        : app.source.toLowerCase() === 'msstore'
+                        ? 'MS Store'
+                        : app.source.toLowerCase() === 'registry'
+                        ? 'Registry'
+                        : app.source}
+                    </td>
                   </tr>
                 );
               })}

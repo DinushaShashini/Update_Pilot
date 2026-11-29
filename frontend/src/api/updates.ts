@@ -30,6 +30,7 @@ export interface ReleaseInfo {
 
 export interface UpdateItem {
   id: string;
+  jobId?: string;
   deviceId?: string;
   deviceName?: string;
   packageId: string;
@@ -178,8 +179,9 @@ export async function triggerUpdateCheck(deviceId?: string): Promise<{ jobId: st
 }
 
 export async function fetchUpdateCheckJob(deviceId: string, jobId: string): Promise<ScanJob> {
+  const target = deviceId || 'default';
   const res = await apiClient.get<{ success: boolean; data: { job: ScanJob } }>(
-    `/api/devices/${deviceId}/update-checks/${jobId}`
+    `/api/devices/${target}/update-checks/${jobId}`
   );
   return res.data?.job;
 }

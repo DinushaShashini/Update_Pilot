@@ -216,7 +216,7 @@ agentScanRouter.post(
 
         // Move job to matching_packages step while matching executes
         await tx.scanJob.update({
-          where: { id: jobId },
+          where: { id: job.id },
           data: {
             progressStep: 'matching_packages',
             progressPercent: Math.max(job.progressPercent, 90),
@@ -231,7 +231,7 @@ agentScanRouter.post(
 
         // Set job status to succeeded with finishedAt, appCount, and match counts
         await tx.scanJob.update({
-          where: { id: jobId },
+          where: { id: job.id },
           data: {
             status: 'succeeded',
             finishedAt: now,

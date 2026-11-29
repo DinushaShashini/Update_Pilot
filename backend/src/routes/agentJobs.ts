@@ -155,13 +155,34 @@ agentJobRouter.get('/agent/jobs', requireAgent, async (req: Request, res: Respon
       select: {
         id: true,
         type: true,
+        skippedSteps: true,
       },
     });
+
+    let formattedJob: Record<string, unknown> | null = null;
+    if (oldestQueuedJob) {
+      const rawSteps = oldestQueuedJob.skippedSteps;
+      const extra =
+        Array.isArray(rawSteps)
+          ? { package_ids: rawSteps }
+          : rawSteps && typeof rawSteps === 'object'
+          ? {
+              package_id: (rawSteps as { packageId?: string }).packageId,
+              application_id: (rawSteps as { applicationId?: string }).applicationId,
+              target_version: (rawSteps as { targetVersion?: string }).targetVersion,
+            }
+          : {};
+      formattedJob = {
+        id: oldestQueuedJob.id,
+        type: oldestQueuedJob.type,
+        ...extra,
+      };
+    }
 
     res.status(200).json({
       success: true,
       data: {
-        jobs: oldestQueuedJob ? [oldestQueuedJob] : [],
+        jobs: formattedJob ? [formattedJob] : [],
       },
     });
   } catch (error) {
@@ -320,6 +341,85 @@ agentJobRouter.post('/agent/jobs/:id/progress', requireAgent, async (req: Reques
         },
       },
     });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: { code: 'INTERNAL_ERROR', message: (error as Error).message },
+    });
+  }
+});
+
+// POST /api/agent/jobs/:id/results - Receive remote agent update execution results
+agentJobRouter.post('/agent/jobs/:id/results', requireAgent, async (req: Request, res: Response): Promise<void> => {
+  const jobId = String(req.params.id);
+  const device = req.agentDevice!;
+  const body = req.body || {};
+
+  try {
+    const job = await prisma.scanJob.findFirst({
+      where: { id: jobId, deviceId: device.id },
+    });
+
+    if (!job) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'JOB_NOT_FOUND', message: 'Job not found for this device' },
+      });
+      return;
+    }
+
+    const success = Boolean(body.success);
+    const exitCode = typeof body.exit_code === 'number' ? body.exit_code : success ? 0 : 1;
+    const installedVersion = typeof body.installed_version === 'string' ? body.installed_version : null;
+    const rawMeta =
+      job.skippedSteps && typeof job.skippedSteps === 'object' && !Array.isArray(job.skippedSteps)
+        ? (job.skippedSteps as { applicationId?: string; packageId?: string; targetVersion?: string; appName?: string })
+        : {};
+
+    const now = new Date();
+    if (success) {
+      if (rawMeta.applicationId) {
+        await prisma.application.updateMany({
+          where: { id: rawMeta.applicationId, deviceId: device.id },
+          data: {
+            installedVersion: installedVersion || rawMeta.targetVersion || undefined,
+            availableVersion: null,
+            updateStatus: 'up_to_date',
+            updateCheckedAt: now,
+          },
+        });
+      }
+      await prisma.scanJob.update({
+        where: { id: job.id },
+        data: {
+          status: 'succeeded',
+          finishedAt: now,
+          progressPercent: 100,
+          progressStep: 'completed',
+          progressMessage: `Updated ${rawMeta.appName || rawMeta.packageId || 'package'} to ${installedVersion || rawMeta.targetVersion || 'latest'}`,
+          errorCode: 0,
+        },
+      });
+    } else {
+      if (rawMeta.applicationId) {
+        await prisma.application.updateMany({
+          where: { id: rawMeta.applicationId, deviceId: device.id },
+          data: { updateStatus: 'update_available' },
+        });
+      }
+      const errMsg = String(body.stderr || body.error_message || `Exit code ${exitCode}`).slice(0, 500);
+      await prisma.scanJob.update({
+        where: { id: job.id },
+        data: {
+          status: 'failed',
+          finishedAt: now,
+          errorCode: exitCode,
+          errorMessage: errMsg,
+        },
+      });
+    }
+
+    res.status(200).json({ success: true });
   } catch (error) {
     res.status(500).json({
       success: false,

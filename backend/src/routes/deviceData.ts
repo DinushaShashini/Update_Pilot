@@ -1,10 +1,11 @@
 import { Router, type Request, type Response } from 'express';
-import type { PackageMetadata } from '@prisma/client';
+import type { PackageMetadata, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getMatchReasonMetadata } from '../matching/reasons.js';
 import { matchDeviceApplications } from '../matching/service.js';
 import { buildReleaseInfo } from '../metadata/releaseInfo.js';
+import { connectLocalHostDevice, LOCAL_DEVICE_ID, triggerLocalWorkerTick } from '../localAgent/worker.js';
 
 export const deviceDataRouter = Router();
 
@@ -654,6 +655,107 @@ deviceDataRouter.get(
         where: { deviceId: device.id, isInstalled: true, updateStatus: 'unknown' },
       });
 
+      let quickPendingUpdates: Array<Record<string, unknown>> = [];
+      try {
+        if (typeof prisma.application?.findMany === 'function') {
+          const pendingApps = await prisma.application.findMany({
+            where: {
+              deviceId: device.id,
+              isInstalled: true,
+              matchStatus: 'matched',
+              updateStatus: 'update_available',
+            },
+            orderBy: { name: 'asc' },
+            take: 5,
+          });
+          if (Array.isArray(pendingApps)) {
+            quickPendingUpdates = pendingApps.map((app) => ({
+              id: app.id,
+              deviceId: device.id,
+              deviceName: device.name,
+              name: app.name,
+              packageId: app.matchedPackageId || app.packageId || '',
+              currentVersion: app.installedVersion,
+              targetVersion: app.availableVersion || '',
+              source: app.source || 'winget',
+              status: 'PENDING_APPROVAL',
+              matchStatus: app.matchStatus || 'matched',
+            }));
+          }
+        }
+      } catch {
+        quickPendingUpdates = [];
+      }
+
+      let recentActivity: Array<{
+        id: string;
+        eventType: string;
+        title: string;
+        description: string;
+        timestamp: string;
+        status?: string;
+      }> = [];
+      try {
+        if (typeof prisma.scanJob?.findMany === 'function') {
+          const recentJobs = await prisma.scanJob.findMany({
+            where: { deviceId: device.id },
+            orderBy: { createdAt: 'desc' },
+            take: 6,
+          });
+          if (Array.isArray(recentJobs)) {
+            recentActivity = recentJobs.map((job) => {
+              const isUpdate = job.type === 'apply_update';
+              const isReject = job.type === 'reject_update';
+              const isCheck = job.type === 'check_updates';
+              const isMeta = job.type === 'get_package_metadata';
+
+              const eventType = isUpdate || isCheck ? 'UPDATE' : isMeta ? 'METADATA' : isReject ? 'REJECTION' : 'SCAN';
+              const statusSuffix =
+                job.status === 'succeeded'
+                  ? ''
+                  : job.status === 'running'
+                  ? ' — In progress'
+                  : job.status === 'queued'
+                  ? ' — Queued'
+                  : ` — ${job.status}`;
+              const title = isUpdate
+                ? `Software Update${statusSuffix}`
+                : isReject
+                ? 'Update Rejected'
+                : isCheck
+                ? `Update Check${statusSuffix}`
+                : isMeta
+                ? `Release Metadata Sync${statusSuffix}`
+                : `Inventory Scan${statusSuffix}`;
+
+              const description =
+                job.progressMessage ||
+                job.errorMessage ||
+                (isCheck
+                  ? `${job.appCount} update(s) detected`
+                  : `${job.appCount} package(s) processed`);
+
+              const ts = job.finishedAt || job.createdAt;
+              return {
+                id: job.id,
+                eventType,
+                title,
+                description,
+                timestamp: new Date(ts).toLocaleString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                status: job.status,
+              };
+            });
+          }
+        }
+      } catch {
+        recentActivity = [];
+      }
+
       const data = {
         totalApps,
         managedApps,
@@ -697,8 +799,8 @@ deviceDataRouter.get(
           last_scan_status: lastScanStatus,
           last_scan_at: lastScanAt,
         },
-        recentActivity: [],
-        quickPendingUpdates: [],
+        recentActivity,
+        quickPendingUpdates,
       };
 
       res.status(200).json({
@@ -765,12 +867,41 @@ deviceDataRouter.get(
           );
         }
 
+        const isUpdate = job.type === 'apply_update';
+        const isReject = job.type === 'reject_update';
+        const isCheck = job.type === 'check_updates';
+        const isMeta = job.type === 'get_package_metadata';
+
+        const eventType = isUpdate
+          ? 'UPDATE'
+          : isReject
+          ? 'REJECTION'
+          : 'SCAN';
+
+        const title =
+          job.progressMessage && (isUpdate || isReject)
+            ? job.progressMessage
+            : isUpdate
+            ? `Software Update (${job.status})`
+            : isReject
+            ? `Rejected Software Update`
+            : isCheck
+            ? `Update Check (${job.status})`
+            : isMeta
+            ? `Metadata Sync (${job.status})`
+            : `Scan (${job.status})`;
+
+        const rawMeta =
+          job.skippedSteps && typeof job.skippedSteps === 'object' && !Array.isArray(job.skippedSteps)
+            ? (job.skippedSteps as { packageId?: string })
+            : null;
+
         return {
           id: job.id,
           jobType: job.type,
-          eventType: 'SCAN',
-          title: `Scan (${job.status})`,
-          target: device.hostname,
+          eventType,
+          title,
+          target: rawMeta?.packageId || device.hostname,
           status: job.status,
           duration: durationSeconds,
           durationSeconds,
@@ -935,6 +1066,276 @@ deviceDataRouter.post(
       res.status(200).json({
         success: true,
         data: { id: device.id, status: 'REVOKED' },
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: (error as Error).message },
+      });
+    }
+  }
+);
+
+// POST /api/devices/connect-local - Connect or reconnect the built-in local Windows host agent
+deviceDataRouter.post(
+  ['/devices/connect-local', '/v1/devices/connect-local'],
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const user = req.user!;
+      const d = await connectLocalHostDevice(user.id);
+      triggerLocalWorkerTick();
+      res.status(200).json({
+        success: true,
+        data: {
+          id: d.id,
+          name: d.name,
+          hostname: d.hostname,
+          os: d.osVersion,
+          osVersion: d.osVersion,
+          agentVersion: d.agentVersion,
+          status: d.status,
+          connectionStatus: 'Online',
+          lastSeenAt: d.lastSeenAt ? d.lastSeenAt.toISOString() : new Date().toISOString(),
+          pairedAt: d.createdAt.toISOString(),
+        },
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: (error as Error).message },
+      });
+    }
+  }
+);
+
+// POST /api/updates/:id/approve - Explicitly approve a pending software update and queue execution
+deviceDataRouter.post(
+  ['/updates/:id/approve', '/v1/updates/:id/approve'],
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
+    const applicationId = String(req.params.id);
+    const user = req.user!;
+
+    try {
+      const app = await prisma.application.findUnique({
+        where: { id: applicationId },
+      });
+
+      if (!app) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'APPLICATION_NOT_FOUND', message: 'Application update item not found' },
+        });
+        return;
+      }
+
+      const device = await prisma.device.findUnique({
+        where: { id: app.deviceId },
+      });
+
+      if (!device || device.userId !== user.id) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'DEVICE_NOT_FOUND', message: 'Device not found' },
+        });
+        return;
+      }
+
+      if (device.status === 'REVOKED') {
+        res.status(400).json({
+          success: false,
+          error: { code: 'DEVICE_REVOKED', message: 'Device pairing has been revoked' },
+        });
+        return;
+      }
+
+      if (app.matchStatus !== 'matched') {
+        res.status(400).json({
+          success: false,
+          error: { code: 'APP_NOT_MATCHED', message: 'Only matched WinGet packages can be approved for installation' },
+        });
+        return;
+      }
+
+      if (!app.availableVersion) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'NO_UPDATE_AVAILABLE', message: 'No pending update available for this package' },
+        });
+        return;
+      }
+
+      const pkgId = app.matchedPackageId || app.packageId || '';
+      const targetVersion = app.availableVersion;
+
+      const [, createdJob] = await prisma.$transaction([
+        prisma.application.update({
+          where: { id: app.id },
+          data: { updateStatus: 'approved' },
+        }),
+        prisma.scanJob.create({
+          data: {
+            deviceId: device.id,
+            requestedByUserId: user.id,
+            type: 'apply_update',
+            status: 'queued',
+            progressPercent: 0,
+            progressStep: 'queued',
+            progressMessage: `Approved update: ${app.name} (${app.installedVersion} → ${targetVersion})`,
+            appCount: 1,
+            skippedSteps: {
+              applicationId: app.id,
+              packageId: pkgId,
+              targetVersion,
+              appName: app.name,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        }),
+        prisma.auditEvent.create({
+          data: {
+            userId: user.id,
+            deviceId: device.id,
+            eventType: 'UPDATE_APPROVED',
+            entityType: 'applications',
+            entityId: app.id,
+            metadata: {
+              packageId: pkgId,
+              appName: app.name,
+              installedVersion: app.installedVersion,
+              targetVersion,
+            },
+          },
+        }),
+      ]);
+
+      if (device.id === LOCAL_DEVICE_ID) {
+        triggerLocalWorkerTick();
+      }
+
+      res.status(200).json({
+        success: true,
+        data: {
+          id: app.id,
+          jobId: createdJob.id,
+          deviceId: device.id,
+          deviceName: device.name,
+          packageId: pkgId,
+          name: app.name,
+          currentVersion: app.installedVersion,
+          targetVersion,
+          source: app.source || 'winget',
+          status: 'APPROVED',
+          approvedAt: new Date().toISOString(),
+        },
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: (error as Error).message },
+      });
+    }
+  }
+);
+
+// POST /api/updates/:id/reject - Reject a pending software update
+deviceDataRouter.post(
+  ['/updates/:id/reject', '/v1/updates/:id/reject'],
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
+    const applicationId = String(req.params.id);
+    const user = req.user!;
+    const reason = req.body?.reason ? String(req.body.reason).slice(0, 300) : 'Rejected by operator';
+
+    try {
+      const app = await prisma.application.findUnique({
+        where: { id: applicationId },
+      });
+
+      if (!app) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'APPLICATION_NOT_FOUND', message: 'Application update item not found' },
+        });
+        return;
+      }
+
+      const device = await prisma.device.findUnique({
+        where: { id: app.deviceId },
+      });
+
+      if (!device || device.userId !== user.id) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'DEVICE_NOT_FOUND', message: 'Device not found' },
+        });
+        return;
+      }
+
+      const pkgId = app.matchedPackageId || app.packageId || '';
+      const rejectedTarget = app.availableVersion || '';
+      const now = new Date();
+
+      await prisma.$transaction([
+        prisma.application.update({
+          where: { id: app.id },
+          data: {
+            updateStatus: 'rejected',
+            availableVersion: null,
+          },
+        }),
+        prisma.scanJob.create({
+          data: {
+            deviceId: device.id,
+            requestedByUserId: user.id,
+            type: 'reject_update',
+            status: 'rejected',
+            startedAt: now,
+            finishedAt: now,
+            progressPercent: 100,
+            progressStep: 'rejected',
+            progressMessage: `Rejected update: ${app.name} (${app.installedVersion} → ${rejectedTarget})`,
+            appCount: 1,
+            errorCode: 0,
+            skippedSteps: {
+              applicationId: app.id,
+              packageId: pkgId,
+              targetVersion: rejectedTarget,
+              reason,
+            } as unknown as Prisma.InputJsonValue,
+          },
+        }),
+        prisma.auditEvent.create({
+          data: {
+            userId: user.id,
+            deviceId: device.id,
+            eventType: 'UPDATE_REJECTED',
+            entityType: 'applications',
+            entityId: app.id,
+            metadata: {
+              packageId: pkgId,
+              appName: app.name,
+              rejectedVersion: rejectedTarget,
+              reason,
+            },
+          },
+        }),
+      ]);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          id: app.id,
+          deviceId: device.id,
+          deviceName: device.name,
+          packageId: pkgId,
+          name: app.name,
+          currentVersion: app.installedVersion,
+          targetVersion: rejectedTarget,
+          source: app.source || 'winget',
+          status: 'REJECTED',
+          rejectedAt: now.toISOString(),
+        },
       });
     } catch (error) {
       res.status(500).json({

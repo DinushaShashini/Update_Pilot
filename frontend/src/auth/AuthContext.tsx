@@ -38,9 +38,9 @@ export const AuthLoadingScreen: React.FC = () => {
         alignItems: 'center',
         justifyContent: 'center',
         minHeight: '100vh',
-        backgroundColor: 'var(--bg-app, #0b0f19)',
-        color: 'var(--text-main, #f8fafc)',
-        gap: '16px',
+        backgroundColor: 'var(--bg-app, #f6f7f9)',
+        color: 'var(--text-main, #111827)',
+        gap: '14px',
         fontFamily: 'var(--font-sans, sans-serif)',
       }}
     >
@@ -48,14 +48,14 @@ export const AuthLoadingScreen: React.FC = () => {
         className="loading-spinner"
         aria-hidden="true"
         style={{
-          width: '36px',
-          height: '36px',
-          border: '3px solid rgba(2, 132, 199, 0.2)',
-          borderTopColor: '#38bdf8',
+          width: '28px',
+          height: '28px',
+          border: '2.5px solid #e5e7eb',
+          borderTopColor: '#18181b',
           borderRadius: '50%',
         }}
       />
-      <p style={{ fontSize: '14px', color: 'var(--text-muted, #94a3b8)' }}>Restoring session...</p>
+      <p style={{ fontSize: '13px', color: 'var(--text-muted, #4b5563)' }}>Restoring session...</p>
     </div>
   );
 };

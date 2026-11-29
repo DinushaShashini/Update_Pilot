@@ -1,7 +1,9 @@
+/* CheckUpdatesController Styles — Clean Bottom-Right Toast Notification */
+
 .check-updates-controller {
   display: inline-flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: flex-end;
   position: relative;
 }
 
@@ -11,79 +13,117 @@
   gap: 8px;
 }
 
+.check-progress-banner,
+.check-summary-alert {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 900;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  box-shadow: 0 16px 36px -6px rgba(16, 24, 40, 0.14), 0 4px 12px -2px rgba(16, 24, 40, 0.06);
+  animation: checkToastSlideUp 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes checkToastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .check-progress-banner {
-  background: var(--bg-surface, #ffffff);
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: 6px;
-  padding: 10px 14px;
-  min-width: 280px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
 }
 
 .check-progress-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
-  font-size: 0.85rem;
-  margin-bottom: 6px;
-  color: var(--text-primary, #1e293b);
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
 }
 
 .check-progress-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  min-width: 0;
+}
+
+.check-progress-percent {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .check-progress-bar-track {
   width: 100%;
-  height: 6px;
-  background-color: var(--bg-muted, #f1f5f9);
-  border-radius: 3px;
+  height: 5px;
+  background-color: var(--bg-card-hover);
+  border-radius: 999px;
   overflow: hidden;
 }
 
 .check-progress-bar-fill {
   height: 100%;
-  background-color: var(--primary-color, #3b82f6);
-  border-radius: 3px;
-  transition: width 0.3s ease;
+  background-color: var(--primary);
+  border-radius: 999px;
+  transition: width 0.25s ease-out;
 }
 
 .check-progress-msg {
-  font-size: 0.75rem;
-  color: var(--text-muted, #64748b);
-  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 6px;
 }
 
 .check-summary-alert {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 6px;
-  font-size: 0.85rem;
-  border: 1px solid transparent;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text-main);
 }
 
-.check-summary-alert.success {
-  background-color: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #166534;
+.check-summary-alert.success .alert-icon {
+  color: var(--success);
+  font-weight: 700;
 }
 
 .check-summary-alert.error {
-  background-color: #fef2f2;
-  border-color: #fecaca;
-  color: #991b1b;
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 
 .alert-dismiss-btn {
   margin-left: auto;
   background: none;
   border: none;
-  font-size: 1.1rem;
+  font-size: 16px;
+  line-height: 1;
   cursor: pointer;
-  color: inherit;
-  padding: 0 4px;
+  color: var(--text-subtle);
+  padding: 0 2px;
+}
+
+.alert-dismiss-btn:hover {
+  color: var(--text-main);
 }

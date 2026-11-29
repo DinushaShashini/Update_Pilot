@@ -21,7 +21,7 @@ export interface ExactMatchResult {
  * - Allowed characters within segments: ASCII letters, numbers, hyphens (-), and underscores (_)
  * - Strict length boundaries: 3 to 256 characters
  */
-const WINGET_PACKAGE_ID_REGEX = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/;
+const WINGET_PACKAGE_ID_REGEX = /^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)+$/;
 
 /**
  * Dangerous shell characters or command injection vectors to reject immediately.

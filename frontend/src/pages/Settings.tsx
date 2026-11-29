@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { Device, PairingCodeResponse } from '../api/devices';
-import { generatePairingCode, fetchDevicesList, revokeDevice } from '../api/devices';
+import { generatePairingCode, fetchDevicesList, revokeDevice, connectLocalDevice } from '../api/devices';
 import './Settings.css';
 
 export function getDeviceStatus(device: Device): 'Online' | 'Offline' | 'Never connected' | 'Revoked' {
@@ -63,6 +63,28 @@ export const Settings: React.FC = () => {
   const [isRevoking, setIsRevoking] = useState<boolean>(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  const [isConnectingLocal, setIsConnectingLocal] = useState<boolean>(false);
+
+  const handleConnectLocal = async () => {
+    setIsConnectingLocal(true);
+    setActionMessage(null);
+    try {
+      const localDev = await connectLocalDevice();
+      await loadDevices(false);
+      setActionMessage({
+        type: 'success',
+        text: `Connected local host "${localDev.hostname || localDev.name || 'This PC'}" with built-in WinGet agent.`,
+      });
+    } catch (err: unknown) {
+      setActionMessage({
+        type: 'error',
+        text: getErrorMessage(err, 'Failed to connect local Windows host.'),
+      });
+    } finally {
+      setIsConnectingLocal(false);
+    }
+  };
 
   // 1. Pairing Code Generation
   const handleGenerateCode = async () => {
@@ -254,24 +276,35 @@ export const Settings: React.FC = () => {
             <h2 id="pair-device-heading">Pair a new device</h2>
             <p>One-time cryptographic token to onboard a Windows host</p>
           </div>
-          {!pairingCode && (
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn-primary"
-              onClick={handleGenerateCode}
-              disabled={isGeneratingCode}
-              aria-label="Generate pairing code"
+              className="btn-secondary"
+              onClick={handleConnectLocal}
+              disabled={isConnectingLocal}
+              aria-label="Connect this Windows PC"
             >
-              {isGeneratingCode ? (
-                <>
-                  <span className="spinner-sm" aria-hidden="true" />
-                  Generating...
-                </>
-              ) : (
-                'Generate code'
-              )}
+              {isConnectingLocal ? 'Connecting...' : 'Connect This PC'}
             </button>
-          )}
+            {!pairingCode && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleGenerateCode}
+                disabled={isGeneratingCode}
+                aria-label="Generate pairing code"
+              >
+                {isGeneratingCode ? (
+                  <>
+                    <span className="spinner-sm" aria-hidden="true" />
+                    Generating...
+                  </>
+                ) : (
+                  'Generate code'
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {pairingError && (

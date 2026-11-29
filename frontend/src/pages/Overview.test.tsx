@@ -75,7 +75,7 @@ describe('Dashboard Overview Screen', () => {
     expect(screen.getByText('Status: COMPLETED')).toBeDefined();
   });
 
-  it('renders action-required pending updates table and recent activity stream', async () => {
+  it('renders full-width action-required pending updates table without redundant history stream', async () => {
     renderOverview();
 
     await waitFor(() => {
@@ -83,8 +83,8 @@ describe('Dashboard Overview Screen', () => {
     });
 
     expect(screen.getByText('Git for Windows')).toBeDefined();
-    expect(screen.getByText('Update Installed: Git for Windows')).toBeDefined();
-    expect(screen.getByText('Inventory Scan Completed')).toBeDefined();
+    expect(screen.getByText('Git.Git')).toBeDefined();
+    expect(screen.queryByText(/recent activity/i)).toBeNull();
   });
 
   it('triggers scan on "Scan now" button click and updates banner', async () => {

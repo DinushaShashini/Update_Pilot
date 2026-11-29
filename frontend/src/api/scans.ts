@@ -86,8 +86,9 @@ export async function triggerScanJob(deviceId?: string): Promise<TriggerScanResu
 }
 
 export async function fetchScanJob(deviceId: string, jobId: string): Promise<ScanJob> {
+  const target = deviceId || 'default';
   const res = await apiClient.get<{ success: boolean; data: { job: ScanJob } }>(
-    `/api/devices/${deviceId}/scans/${jobId}`
+    `/api/devices/${target}/scans/${jobId}`
   );
   return res.data?.job;
 }

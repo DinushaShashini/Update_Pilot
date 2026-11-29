@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { UpdateItem } from '../api/updates';
 import { fetchPendingUpdates, approveUpdate, rejectUpdate } from '../api/updates';
+import { fetchScanJob } from '../api/scans';
 import { CheckUpdatesController } from '../components/CheckUpdatesController';
 import { ReleaseInfoSection } from '../components/ReleaseInfoSection';
 import './Updates.css';
@@ -11,6 +12,14 @@ function getErrorMessage(err: unknown, fallback: string): string {
     return (err as { message: string }).message;
   }
   return fallback;
+}
+
+function formatSourceLabel(src?: string | null): string {
+  const lower = (src || '').toLowerCase();
+  if (!lower || lower === 'winget' || lower === 'both') return 'WinGet';
+  if (lower === 'msstore') return 'MS Store';
+  if (lower === 'registry' || lower === 'local') return 'Registry';
+  return src || 'WinGet';
 }
 
 export const Updates: React.FC = () => {
@@ -57,18 +66,56 @@ export const Updates: React.FC = () => {
 
   const handleConfirmApproval = async () => {
     if (!selectedForApproval) return;
+    const targetItem = selectedForApproval;
     setIsSubmittingApproval(true);
     setApprovalError(null);
     try {
-      await approveUpdate(selectedForApproval.id);
+      const approved = await approveUpdate(targetItem.id);
       setUpdates(prev =>
-        prev.map(u => (u.id === selectedForApproval.id ? { ...u, status: 'APPROVED' } : u))
+        prev.map(u => (u.id === targetItem.id ? { ...u, status: 'APPROVED' } : u))
       );
       setFeedbackMessage({
         type: 'success',
-        text: `Update for "${selectedForApproval.name}" successfully approved and queued for agent installation.`,
+        text: `Update for "${targetItem.name}" successfully approved and queued for agent installation.`,
       });
       setSelectedForApproval(null);
+
+      // If backend returned an active installation jobId, poll until WinGet finishes and verifies
+      if (approved?.jobId) {
+        const jobId = approved.jobId;
+        const devId = targetItem.deviceId || 'default';
+        const pollTimer = setInterval(async () => {
+          try {
+            const job = await fetchScanJob(devId, jobId);
+            if (!job) return;
+            if (job.status === 'running') {
+              setUpdates(prev =>
+                prev.map(u => (u.id === targetItem.id ? { ...u, status: 'IN_PROGRESS' } : u))
+              );
+            } else if (job.status === 'succeeded') {
+              clearInterval(pollTimer);
+              setUpdates(prev =>
+                prev.map(u => (u.id === targetItem.id ? { ...u, status: 'SUCCEEDED' } : u))
+              );
+              setFeedbackMessage({
+                type: 'success',
+                text: job.progressMessage || `Successfully updated "${targetItem.name}" to ${targetItem.targetVersion}.`,
+              });
+            } else if (job.status === 'failed' || job.status === 'cancelled' || job.status === 'timed_out') {
+              clearInterval(pollTimer);
+              setUpdates(prev =>
+                prev.map(u => (u.id === targetItem.id ? { ...u, status: 'PENDING_APPROVAL' } : u))
+              );
+              setFeedbackMessage({
+                type: 'error',
+                text: job.errorMessage || `WinGet installation failed for "${targetItem.name}".`,
+              });
+            }
+          } catch {
+            clearInterval(pollTimer);
+          }
+        }, 1500);
+      }
     } catch (err: unknown) {
       setApprovalError(getErrorMessage(err, 'Failed to approve update. Please try again.'));
     } finally {
@@ -186,105 +233,126 @@ export const Updates: React.FC = () => {
       )}
 
       {!isLoading && !error && eligibleUpdates.length > 0 && (
-        <div className="updates-table-card">
-          <table className="updates-table" aria-label="Pending software updates list">
-            <thead>
-              <tr>
-                <th scope="col">Application</th>
-                <th scope="col">Package ID</th>
-                <th scope="col">Version Delta</th>
-                <th scope="col">Source</th>
-                <th scope="col">Status</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {eligibleUpdates.map(update => {
-                const isPending = update.status === 'PENDING_APPROVAL';
-                const isApproved = update.status === 'APPROVED';
-                const isRejected = update.status === 'REJECTED';
+        <div className="updates-cards-list" role="list" aria-label="Pending software updates list">
+          {eligibleUpdates.map(update => {
+            const isPending = update.status === 'PENDING_APPROVAL';
+            const isApproved = update.status === 'APPROVED';
+            const isInstalling = update.status === 'IN_PROGRESS';
+            const isSucceeded = update.status === 'SUCCEEDED';
+            const isRejected = update.status === 'REJECTED';
 
-                return (
-                  <React.Fragment key={update.id}>
-                    <tr data-testid={`update-row-${update.packageId || update.id}`}>
-                      <td className="app-name-cell">{update.name}</td>
-                      <td className="app-package-id">{update.packageId}</td>
-                      <td>
-                        <div className="version-diff-container">
-                          <span className="version-old">{update.currentVersion}</span>
-                          <span className="version-arrow" aria-hidden="true">→</span>
-                          <span className="version-new">{update.targetVersion}</span>
-                        </div>
-                      </td>
-                      <td>{update.source || 'winget'}</td>
-                      <td>
-                        {isPending && (
-                          <span className="badge-update-avail" data-testid="status-pending">
-                            Pending Approval
-                          </span>
-                        )}
-                        {isApproved && (
-                          <span className="badge-managed" data-testid="status-approved">
-                            Approved
-                          </span>
-                        )}
-                        {isRejected && (
-                          <span className="badge-unsupported" data-testid="status-rejected">
-                            Rejected
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="update-actions-cell">
-                          <button
-                            type="button"
-                            className="btn-approve"
-                            onClick={() => {
-                              setSelectedForApproval(update);
-                              setApprovalError(null);
-                            }}
-                            disabled={!isPending}
-                            aria-label={`Approve update for ${update.name}`}
-                          >
-                            {isApproved ? 'Approved ✓' : 'Approve'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-reject"
-                            onClick={() => handleReject(update)}
-                            disabled={!isPending}
-                            aria-label={`Reject update for ${update.name}`}
-                          >
-                            {isRejected ? 'Rejected ✕' : 'Reject'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    <tr
-                      className="update-release-row"
-                      data-testid={`update-release-row-${update.packageId || update.id}`}
-                    >
-                      <td colSpan={6} style={{ padding: '0 16px 16px 16px', borderBottom: '1px solid var(--border-color, #e2e8f0)' }}>
-                        <ReleaseInfoSection
-                          targetVersion={update.targetVersion}
-                          publisher={update.publisher}
-                          officialSourceLink={update.officialSourceLink}
-                          releaseNotesLink={update.releaseNotesLink}
-                          releaseNotesSummary={update.releaseNotesSummary}
-                          fetchedAt={update.fetchedAt}
-                          metadataStatus={update.metadataStatus}
-                          missingMessages={update.missingMessages}
-                          deviceId={update.deviceId}
-                          packageId={update.packageId}
-                          onRefresh={loadUpdates}
-                        />
-                      </td>
-                    </tr>
-                  </React.Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+            return (
+              <article
+                key={update.id}
+                className="update-item-card"
+                role="listitem"
+                data-testid={`update-row-${update.packageId || update.id}`}
+              >
+                <div className="update-card-top">
+                  <div className="update-card-identity">
+                    <h3 className="update-app-title">{update.name}</h3>
+                    <div className="update-app-submeta">
+                      <span className="update-pkg-chip">{update.packageId}</span>
+                      <span className="update-meta-dot" aria-hidden="true">•</span>
+                      <span className="update-source-label">Source: {formatSourceLabel(update.source)}</span>
+                    </div>
+                  </div>
+
+                  <div className="update-card-controls">
+                    <div className="version-diff-container" aria-label={`Version upgrade from ${update.currentVersion} to ${update.targetVersion}`}>
+                      <span className="version-meta-block">
+                        <span className="version-tag-label">Installed</span>
+                        <span className="version-old">{update.currentVersion}</span>
+                      </span>
+                      <span className="version-arrow" aria-hidden="true">→</span>
+                      <span className="version-meta-block">
+                        <span className="version-tag-label">New</span>
+                        <span className="version-new">{update.targetVersion}</span>
+                      </span>
+                    </div>
+
+                    <div className="update-status-slot">
+                      {isPending && (
+                        <span className="badge-update-avail" data-testid="status-pending">
+                          Pending Approval
+                        </span>
+                      )}
+                      {isApproved && (
+                        <span className="badge-managed" data-testid="status-approved">
+                          Approved
+                        </span>
+                      )}
+                      {isInstalling && (
+                        <span className="badge-update-avail" data-testid="status-installing">
+                          Installing...
+                        </span>
+                      )}
+                      {isSucceeded && (
+                        <span className="badge-managed" data-testid="status-succeeded">
+                          Updated ✓
+                        </span>
+                      )}
+                      {isRejected && (
+                        <span className="badge-unsupported" data-testid="status-rejected">
+                          Rejected
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="update-actions-cell">
+                      <button
+                        type="button"
+                        className="btn-approve"
+                        onClick={() => {
+                          setSelectedForApproval(update);
+                          setApprovalError(null);
+                        }}
+                        disabled={!isPending}
+                        aria-label={`Approve update for ${update.name}`}
+                      >
+                        {isInstalling
+                          ? 'Installing...'
+                          : isSucceeded
+                          ? 'Installed ✓'
+                          : isApproved
+                          ? 'Approved ✓'
+                          : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-reject"
+                        onClick={() => handleReject(update)}
+                        disabled={!isPending}
+                        aria-label={`Reject update for ${update.name}`}
+                      >
+                        {isRejected ? 'Rejected ✕' : 'Reject'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="update-card-release"
+                  data-testid={`update-release-row-${update.packageId || update.id}`}
+                >
+                  <ReleaseInfoSection
+                    className="release-info-embedded"
+                    targetVersion={update.targetVersion}
+                    publisher={update.publisher}
+                    officialSourceLink={update.officialSourceLink}
+                    releaseNotesLink={update.releaseNotesLink}
+                    releaseNotesSummary={update.releaseNotesSummary}
+                    fetchedAt={update.fetchedAt}
+                    metadataStatus={update.metadataStatus}
+                    missingMessages={update.missingMessages}
+                    deviceId={update.deviceId}
+                    packageId={update.packageId}
+                    onRefresh={loadUpdates}
+                  />
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -341,11 +409,15 @@ export const Updates: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="version-diff-container" style={{ marginTop: '6px' }}>
-                  <span className="version-old">{selectedForApproval.currentVersion}</span>
+                <div className="version-diff-container" style={{ marginTop: '6px', alignSelf: 'flex-start' }}>
+                  <span className="version-meta-block">
+                    <span className="version-tag-label">Installed</span>
+                    <span className="version-old">{selectedForApproval.currentVersion}</span>
+                  </span>
                   <span className="version-arrow" aria-hidden="true">→</span>
-                  <span className="version-new" style={{ fontSize: '13px' }}>
-                    {selectedForApproval.targetVersion}
+                  <span className="version-meta-block">
+                    <span className="version-tag-label">New</span>
+                    <span className="version-new">{selectedForApproval.targetVersion}</span>
                   </span>
                 </div>
 

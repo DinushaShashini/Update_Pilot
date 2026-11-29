@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { determinePackagesNeedingFetch } from '../metadata/cache.js';
+import { LOCAL_DEVICE_ID, triggerLocalWorkerTick } from '../localAgent/worker.js';
 
 export const scanRouter = Router();
 
@@ -102,6 +103,10 @@ async function createDeviceJob(
         },
       }),
     ]);
+
+    if (device.id === LOCAL_DEVICE_ID) {
+      triggerLocalWorkerTick();
+    }
 
     res.status(201).json({
       success: true,
@@ -402,7 +407,7 @@ scanRouter.post(['/devices/:id/metadata-refresh', '/v1/devices/:id/metadata-refr
 
     let packageIds = apps
       .map((a) => a.matchedPackageId || a.packageId)
-      .filter((id): id is string => Boolean(id && /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$/.test(id)));
+      .filter((id): id is string => Boolean(id && /^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)+$/.test(id)));
 
     // De-duplicate package IDs
     packageIds = Array.from(new Set(packageIds));
@@ -459,6 +464,10 @@ scanRouter.post(['/devices/:id/metadata-refresh', '/v1/devices/:id/metadata-refr
         },
       }),
     ]);
+
+    if (device.id === LOCAL_DEVICE_ID) {
+      triggerLocalWorkerTick();
+    }
 
     res.status(201).json({
       success: true,
@@ -557,11 +566,9 @@ scanRouter.get('/devices/:id/scans/latest', requireAuth, async (req: Request, re
   const user = req.user!;
 
   try {
-    const device = await prisma.device.findUnique({
-      where: { id: deviceId },
-    });
+    const device = await resolveDevice(deviceId, user.id);
 
-    if (!device || device.userId !== user.id) {
+    if (!device) {
       res.status(404).json({
         success: false,
         error: { code: 'DEVICE_NOT_FOUND', message: 'Device not found' },
@@ -603,11 +610,9 @@ scanRouter.get('/devices/:id/scans/:jobId', requireAuth, async (req: Request, re
   const user = req.user!;
 
   try {
-    const device = await prisma.device.findUnique({
-      where: { id: deviceId },
-    });
+    const device = await resolveDevice(deviceId, user.id);
 
-    if (!device || device.userId !== user.id) {
+    if (!device) {
       res.status(404).json({
         success: false,
         error: { code: 'DEVICE_NOT_FOUND', message: 'Device not found' },

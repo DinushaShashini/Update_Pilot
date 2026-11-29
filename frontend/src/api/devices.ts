@@ -78,3 +78,8 @@ export async function revokeDevice(deviceId: string): Promise<void> {
     throw err;
   }
 }
+
+export async function connectLocalDevice(): Promise<Device> {
+  const res = await apiClient.post<ApiResponseEnvelope<Device> & Device>('/api/devices/connect-local');
+  return (res.data || res) as Device;
+}

@@ -12,11 +12,13 @@ import requests
 from requests.exceptions import RequestException
 
 from agent.config import is_operation_allowed
+from agent.executor import report_job_result, run_controlled_upgrade
 from agent.heartbeat import handle_revocation
 from agent.metadata import get_package_metadata
 from agent.pairing import validate_server_url
 from agent.scanner.payload import convert_scan_result_to_api_payload
 from agent.scanner.scan import scan_inventory
+from agent.updates import check_updates
 
 logger = logging.getLogger("agent.jobs")
 
@@ -580,6 +582,50 @@ def execute_single_job(
                 logger.info("Job %s metadata results accepted: status -> succeeded", job_id)
             else:
                 logger.warning("Job %s metadata results submission failed or halted", job_id)
+
+        elif job_type == "check_updates":
+            upd_res = check_updates()
+            url = build_agent_endpoint(server_url, f"agent/update-checks/{job_id}/results")
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            }
+            try:
+                resp = requests.post(
+                    url,
+                    json=upd_res.to_dict(),
+                    headers=headers,
+                    timeout=30,
+                    proxies=_get_proxies(url),
+                )
+                if resp.status_code == 401:
+                    handle_revocation(config_path=config_path)
+                    return False
+            except RequestException as exc:
+                logger.warning("Failed to submit check_updates results for %s: %s", job_id, exc)
+
+        elif job_type == "apply_update":
+            pkg_id = (
+                job.get("package_id")
+                or job.get("packageId")
+                or (job.get("payload") or {}).get("package_id")
+                or ""
+            )
+            if pkg_id:
+                upg_outcome = run_controlled_upgrade(package_id=pkg_id)
+                report_job_result(
+                    server_url=server_url,
+                    token=token,
+                    job_id=job_id,
+                    result=upg_outcome,
+                )
+            else:
+                report_job_result(
+                    server_url=server_url,
+                    token=token,
+                    job_id=job_id,
+                    result={"success": False, "exit_code": 1, "stderr": "Missing package_id in job"},
+                )
 
         return True
 

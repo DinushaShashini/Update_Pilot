@@ -87,7 +87,7 @@ export const Overview: React.FC = () => {
 
             <Link to="/updates" className="metric-card accent-updates" data-testid="metric-updates">
               <div className="metric-card-header">
-                <span className="metric-card-title" style={{ color: 'var(--warning)' }}>
+                <span className="metric-card-title">
                   Updates Available
                 </span>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'var(--warning)' }}>
@@ -119,7 +119,7 @@ export const Overview: React.FC = () => {
                   <polyline points="12 6 12 12 16 14"></polyline>
                 </svg>
               </div>
-              <div className="metric-value" style={{ fontSize: '20px' }}>
+              <div className="metric-value metric-value-text">
                 {metrics.lastScanAt ? 'Recent' : 'Never'}
               </div>
               <div className="metric-subtext">Status: {metrics.lastScanStatus}</div>
@@ -135,7 +135,7 @@ export const Overview: React.FC = () => {
                   {metrics.agentStatus}
                 </span>
               </div>
-              <div className="metric-value" style={{ fontSize: '18px' }}>
+              <div className="metric-value metric-value-host" title={metrics.agentHostname || 'DESKTOP'}>
                 {metrics.agentHostname || 'DESKTOP'}
               </div>
               <div className="metric-subtext">
@@ -144,9 +144,8 @@ export const Overview: React.FC = () => {
             </Link>
           </section>
 
-          {/* Two-Column Workspaces */}
+          {/* Full-Width Pending Updates Workspace */}
           <section className="overview-sections-grid">
-            {/* Left: Quick Approvals */}
             <div className="overview-panel-card">
               <div className="panel-card-header">
                 <h2>Action Required: Pending Updates</h2>
@@ -160,26 +159,40 @@ export const Overview: React.FC = () => {
                   <p>No updates currently awaiting approval.</p>
                 </div>
               ) : (
-                <div className="devices-table-wrapper">
-                  <table className="devices-table" aria-label="Action Required Updates">
+                <div className="devices-table-wrapper overview-updates-wrapper">
+                  <table className="devices-table overview-updates-table" aria-label="Action Required Updates">
                     <thead>
                       <tr>
-                        <th scope="col">Software</th>
-                        <th scope="col">Version Bump</th>
-                        <th scope="col">Action</th>
+                        <th scope="col">Application</th>
+                        <th scope="col">Package ID</th>
+                        <th scope="col">Installed Version</th>
+                        <th scope="col">Available Version</th>
+                        <th scope="col" className="col-action-right">Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {metrics.quickPendingUpdates.slice(0, 5).map(item => (
+                      {metrics.quickPendingUpdates.slice(0, 8).map(item => (
                         <tr key={item.id}>
-                          <td className="device-name-cell">{item.name}</td>
                           <td>
-                            <span className="version-new">
-                              {item.currentVersion} → {item.targetVersion}
+                            <span className="overview-software-name">{item.name}</span>
+                          </td>
+                          <td className="device-hostname-cell" style={{ whiteSpace: 'nowrap' }}>
+                            {item.packageId || '—'}
+                          </td>
+                          <td className="overview-version-cell">
+                            <span className="ver-chip-installed">{item.currentVersion}</span>
+                          </td>
+                          <td className="overview-version-cell">
+                            <span className="ver-chip-available">
+                              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <line x1="12" y1="19" x2="12" y2="5"></line>
+                                <polyline points="5 12 12 5 19 12"></polyline>
+                              </svg>
+                              {item.targetVersion}
                             </span>
                           </td>
-                          <td>
-                            <Link to="/updates" className="btn-approve" style={{ textDecoration: 'none' }}>
+                          <td className="overview-action-cell">
+                            <Link to="/updates" className="btn-review-compact">
                               Review & Approve
                             </Link>
                           </td>
@@ -187,51 +200,6 @@ export const Overview: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
-                </div>
-              )}
-            </div>
-
-            {/* Right: Activity Stream */}
-            <div className="overview-panel-card">
-              <div className="panel-card-header">
-                <h2>Recent Activity</h2>
-                <Link to="/history" className="view-all-link">
-                  Full History →
-                </Link>
-              </div>
-
-              {metrics.recentActivity.length === 0 ? (
-                <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  <p>No recent activity logged yet.</p>
-                </div>
-              ) : (
-                <div className="activity-feed-list">
-                  {metrics.recentActivity.slice(0, 6).map(act => (
-                    <div key={act.id} className="activity-feed-item">
-                      <div className="activity-item-icon" aria-hidden="true">
-                        {act.eventType === 'UPDATE' ? (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                          </svg>
-                        ) : act.eventType === 'SCAN' ? (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="11" cy="11" r="8"></circle>
-                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                          </svg>
-                        ) : (
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                            <polyline points="14 2 14 8 20 8"></polyline>
-                          </svg>
-                        )}
-                      </div>
-                      <div className="activity-item-content">
-                        <span className="activity-item-title">{act.title}</span>
-                        <span className="activity-item-desc">{act.description}</span>
-                        <span className="activity-item-time">{act.timestamp}</span>
-                      </div>
-                    </div>
-                  ))}
                 </div>
               )}
             </div>
