@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { requireAgent } from '../middleware/auth.js';
-import { getActivePairingCode, redeemPairingCode } from './deviceData.js';
+import { resolveActivePairingCode, markPairingCodeRedeemed } from './deviceData.js';
 
 export const agentJobRouter = Router();
 
@@ -24,7 +24,7 @@ agentJobRouter.post(
         return;
       }
 
-      const activeRecord = getActivePairingCode(pairingCode);
+      const activeRecord = await resolveActivePairingCode(pairingCode);
       if (!activeRecord) {
         res.status(401).json({
           success: false,
@@ -49,7 +49,7 @@ agentJobRouter.post(
         return;
       }
 
-      redeemPairingCode(pairingCode);
+      await markPairingCodeRedeemed(pairingCode, activeRecord.auditEventId);
 
       // Create new device and permanent token
       const deviceHostname = hostname || computer_name || 'DESKTOP-AGENT';

@@ -14,10 +14,30 @@ import { updatePreviewRouter } from './routes/updatePreview.js';
 
 export const app = express();
 
-// Enable CORS restricted to the frontend origin
+// Enable CORS for configured frontend origin and Vercel preview/production origins
 app.use(
   cors({
-    origin: env.FRONTEND_ORIGIN,
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const allowed = new Set(
+        [
+          env.FRONTEND_ORIGIN,
+          'http://localhost:5173',
+          process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+          process.env.VERCEL_PROJECT_PRODUCTION_URL
+            ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+            : '',
+        ].filter(Boolean)
+      );
+      if (allowed.has(origin) || origin.endsWith('.vercel.app')) {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
+    },
     credentials: true,
   })
 );

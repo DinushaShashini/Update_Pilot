@@ -347,7 +347,9 @@ export const Settings: React.FC = () => {
 
               <div className="pairing-command-hint">
                 <span>PowerShell / CMD Invocation Command:</span>
-                <code>python -m agent pair --code {pairingCode}</code>
+                <code>
+                  python agent.py pair --server {typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost:3000'} --code {pairingCode}
+                </code>
               </div>
             </div>
 
