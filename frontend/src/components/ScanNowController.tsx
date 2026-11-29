@@ -27,6 +27,54 @@ export const SCAN_PROGRESS_STEPS = [
 
 export type StepVisualState = 'done' | 'active' | 'pending' | 'skipped';
 
+const STEP_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  SCAN_PROGRESS_STEPS.map((s) => [s.key, s.label])
+);
+
+function formatProgressHeadline(step: string, message: string | null): string {
+  const friendlyStep = STEP_LABEL_MAP[step] || step;
+  if (message) {
+    // If step was an internal snake_case key, lead with the clean message (or friendly label if message is short)
+    if (STEP_LABEL_MAP[step]) {
+      return `${friendlyStep} · ${message}`;
+    }
+    return `${friendlyStep} — ${message}`;
+  }
+  return friendlyStep;
+}
+
+function renderStepIndicator(state: StepVisualState): React.ReactNode {
+  if (state === 'done') {
+    return (
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="scan-step-svg done">
+        <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.4" fill="var(--success-bg)" />
+        <path d="M5.2 8.2L7.1 10.1L10.8 6.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (state === 'active') {
+    return (
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="scan-step-svg active">
+        <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.35" />
+        <circle cx="8" cy="8" r="3.2" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (state === 'skipped') {
+    return (
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="scan-step-svg skipped">
+        <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3" strokeDasharray="2 2" />
+        <line x1="5.5" y1="8" x2="10.5" y2="8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="scan-step-svg pending">
+      <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 const POLL_INTERVAL_MS = 2000;
 const MAX_POLL_TIME_MS = 600000; // 10 minutes max polling time
 
@@ -229,7 +277,7 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
       <div className="scan-action-row">
         <button
           type="button"
-          className={`scan-now-btn ${buttonClassName}`}
+          className={`scan-now-btn ${buttonClassName} ${isScanning ? 'is-scanning' : ''}`}
           onClick={handleStartScan}
           disabled={isButtonDisabled}
           aria-label={buttonAriaLabel}
@@ -239,10 +287,10 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
           {isScanning ? (
             <>
               <span className="spinner-sm" aria-hidden="true" />
-              Scanning...
+              <span>Scanning...</span>
             </>
           ) : (
-            'Scan now'
+            <span>Scan now</span>
           )}
         </button>
 
@@ -271,11 +319,13 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
           aria-live="polite"
           data-testid="scan-queued-state"
         >
-          <div className="scan-status-header">
+          <div className="scan-queued-row">
             <span className="spinner-sm" aria-hidden="true" />
-            <strong>Scan initiated successfully. Waiting for the agent...</strong>
+            <div className="scan-queued-text">
+              <strong>Scan initiated successfully</strong>
+              <span>Waiting for the agent to claim the scan job...</span>
+            </div>
           </div>
-          <p className="scan-progress-meta">Waiting for the agent to claim the scan job...</p>
         </div>
       )}
 
@@ -288,6 +338,12 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
           data-testid="scan-running-state"
         >
           <div className="scan-progress-container">
+            <div className="scan-progress-meta">
+              <span className="scan-progress-headline" data-testid="scan-progress-step">
+                {formatProgressHeadline(progressStep, progressMessage)}
+              </span>
+              <span className="scan-progress-pct">{progressPercent}%</span>
+            </div>
             <div
               className="scan-progress-bar-track"
               role="progressbar"
@@ -301,12 +357,6 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
-            <div className="scan-progress-meta">
-              <span data-testid="scan-progress-step">
-                {progressMessage ? `${progressStep} — ${progressMessage}` : progressStep}
-              </span>
-              <span>{progressPercent}%</span>
-            </div>
             <ul className="scan-steps-list" data-testid="scan-steps-list">
               {SCAN_PROGRESS_STEPS.map((step, idx) => {
                 const activeIdx = SCAN_PROGRESS_STEPS.findIndex((s) => s.key === progressStep);
@@ -319,13 +369,6 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
                   stepState = 'active';
                 }
 
-                const iconMap: Record<StepVisualState, string> = {
-                  done: '✔',
-                  active: '●',
-                  pending: '○',
-                  skipped: '⏭',
-                };
-
                 return (
                   <li
                     key={step.key}
@@ -333,9 +376,7 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
                     data-testid={`scan-step-${step.key}`}
                     data-step-status={stepState}
                   >
-                    <span className="scan-step-icon" aria-hidden="true">
-                      {iconMap[stepState]}
-                    </span>
+                    {renderStepIndicator(stepState)}
                     <span className="scan-step-label">{step.label}</span>
                   </li>
                 );
@@ -353,31 +394,55 @@ export const ScanNowController: React.FC<ScanNowControllerProps> = ({
           aria-live="polite"
           data-testid="scan-succeeded-state"
         >
-          <div className="scan-status-header">
-            <div className="scan-success-row">
-              <span aria-hidden="true">✔</span>
-              <span>Found {appCount} applications</span>
+          <div className="scan-toast-top">
+            <div className="scan-toast-icon-badge success" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                <path d="M3.5 8.5L6.5 11.5L12.5 4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <div className="scan-toast-Main">
+              <div className="scan-toast-header-row">
+                <span className="scan-success-title">Found {appCount} applications</span>
+                <button
+                  type="button"
+                  className="scan-toast-close"
+                  onClick={() => setStatus('idle')}
+                  aria-label="Dismiss scan notification"
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </div>
+
               {matchCounts ? (
-                <span className="scan-match-summary" data-testid="scan-match-summary">
-                  ({appCount} apps: {matchCounts.matched} matched, {matchCounts.ambiguous} ambiguous, {matchCounts.unsupported} unsupported)
-                </span>
+                <>
+                  <span className="sr-only" data-testid="scan-match-summary">
+                    {appCount} apps: {matchCounts.matched} matched, {matchCounts.ambiguous} ambiguous, {matchCounts.unsupported} unsupported
+                  </span>
+                  <div className="scan-toast-pills" aria-hidden="true">
+                    <span className="scan-stat-pill matched">{matchCounts.matched} Supported</span>
+                    {matchCounts.ambiguous > 0 && (
+                      <span className="scan-stat-pill ambiguous">{matchCounts.ambiguous} Review</span>
+                    )}
+                    <span className="scan-stat-pill unsupported">{matchCounts.unsupported} Unsupported</span>
+                  </div>
+                </>
               ) : progressMessage ? (
                 <span className="scan-match-summary" data-testid="scan-match-summary">
-                  ({progressMessage})
+                  {progressMessage}
                 </span>
               ) : null}
-              <Link to="/applications" className="scan-applications-link">
-                View in Applications
-              </Link>
+
+              <div className="scan-toast-actions">
+                <Link to="/applications" className="scan-applications-link">
+                  <span>View in Applications</span>
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 8H12.5M8.5 4L12.5 8L8.5 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </Link>
+              </div>
             </div>
-            <button
-              type="button"
-              className="modal-close-btn"
-              onClick={() => setStatus('idle')}
-              aria-label="Dismiss scan notification"
-            >
-              ×
-            </button>
           </div>
         </div>
       )}
