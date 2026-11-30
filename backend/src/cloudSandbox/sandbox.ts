@@ -7,28 +7,12 @@ import { getMatchReasonMetadata } from '../matching/reasons.js';
 
 export const cloudSandboxRouter = Router();
 
-// Activate on Vercel whenever no external DB is configured OR the cloud DB has 0 paired devices yet
-cloudSandboxRouter.use(async (req: Request, _res: Response, next: NextFunction) => {
-  if (!process.env.VERCEL) {
+// Activate ONLY on Vercel preview/demo deployments that have NO database configured at all.
+// Whenever PostgreSQL is configured, always use real per-user database isolation.
+cloudSandboxRouter.use((_req: Request, _res: Response, next: NextFunction) => {
+  if (!process.env.VERCEL || isDatabaseConfigured) {
     next('router');
     return;
-  }
-
-  if (isDatabaseConfigured) {
-    // Always let real DB-backed pairing token creation run when cloud DB is attached
-    if (req.path.includes('/pairing-token')) {
-      next('router');
-      return;
-    }
-    try {
-      const pairedDevices = await prisma.device.count();
-      if (pairedDevices > 0) {
-        next('router');
-        return;
-      }
-    } catch {
-      // If cloud DB tables aren't initialized yet, serve interactive cloud workspace gracefully
-    }
   }
 
   next();

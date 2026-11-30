@@ -157,6 +157,16 @@ export const Overview: React.FC = () => {
               {metrics.quickPendingUpdates.length === 0 ? (
                 <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   <p>No updates currently awaiting approval.</p>
+                  {metrics.totalApps === 0 && metrics.lastScanStatus === 'NEVER' && (
+                    <div style={{ marginTop: '14px' }}>
+                      <p style={{ fontSize: '13px', marginBottom: '12px', color: 'var(--text-subtle)' }}>
+                        Pair your Windows PC to scan installed applications and updates exclusively for your account.
+                      </p>
+                      <Link to="/settings" className="btn-review-compact">
+                        Pair Your Windows PC in Settings →
+                      </Link>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="devices-table-wrapper overview-updates-wrapper">

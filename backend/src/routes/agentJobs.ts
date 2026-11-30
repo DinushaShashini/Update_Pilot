@@ -59,36 +59,88 @@ agentJobRouter.post(
       const agentRawToken = `agt_${crypto.randomBytes(24).toString('hex')}`;
       const tokenHash = crypto.createHash('sha256').update(agentRawToken).digest('hex');
 
-      // Ensure the user exists in database before creating device
-      await prisma.user.upsert({
-        where: { id: activeRecord.userId },
-        update: {},
-        create: {
-          id: activeRecord.userId,
-          email: 'dinusha@example.com',
-          role: 'USER',
-          passwordHash: 'dummy_dev_hash',
-        },
-      });
+      // Ensure the owning user exists in database without email collision across operators
+      const existingOwner = await prisma.user.findUnique({ where: { id: activeRecord.userId } });
+      if (!existingOwner) {
+        await prisma.user.create({
+          data: {
+            id: activeRecord.userId,
+            email: activeRecord.userEmail || `operator-${activeRecord.userId.slice(0, 8)}@updatepilot.local`,
+            role: 'USER',
+            passwordHash: 'cloud_session',
+          },
+        });
+      }
 
-      const device = await prisma.device.create({
-        data: {
+      // Reuse existing device for the same user + hostname if re-pairing, or create a new device
+      const existingDevice = await prisma.device.findFirst({
+        where: {
           userId: activeRecord.userId,
-          name: deviceHostname,
           hostname: deviceHostname,
-          osVersion: deviceOs,
-          agentVersion: deviceAgentVer,
-          status: 'ONLINE',
-          lastSeenAt: new Date(),
         },
+        orderBy: { createdAt: 'desc' },
       });
 
-      await prisma.agentCredential.create({
-        data: {
+      const device = existingDevice
+        ? await prisma.device.update({
+            where: { id: existingDevice.id },
+            data: {
+              name: deviceHostname,
+              osVersion: deviceOs,
+              agentVersion: deviceAgentVer,
+              status: 'ONLINE',
+              lastSeenAt: new Date(),
+            },
+          })
+        : await prisma.device.create({
+            data: {
+              userId: activeRecord.userId,
+              name: deviceHostname,
+              hostname: deviceHostname,
+              osVersion: deviceOs,
+              agentVersion: deviceAgentVer,
+              status: 'ONLINE',
+              lastSeenAt: new Date(),
+            },
+          });
+
+      await prisma.agentCredential.upsert({
+        where: { deviceId: device.id },
+        update: {
+          tokenHash,
+          revokedAt: null,
+        },
+        create: {
           deviceId: device.id,
           tokenHash,
         },
       });
+
+      // Automatically queue an initial inventory scan for this user's newly paired device
+      try {
+        const activeScan = await prisma.scanJob.findFirst({
+          where: {
+            deviceId: device.id,
+            type: 'scan_inventory',
+            status: { in: ['queued', 'running'] },
+          },
+        });
+        if (!activeScan) {
+          await prisma.scanJob.create({
+            data: {
+              deviceId: device.id,
+              requestedByUserId: activeRecord.userId,
+              type: 'scan_inventory',
+              status: 'queued',
+              progressPercent: 0,
+              progressStep: 'queued',
+              progressMessage: 'Initial inventory scan after device pairing',
+            },
+          });
+        }
+      } catch {
+        // Non-fatal in mock test environments
+      }
 
       res.status(200).json({
         success: true,

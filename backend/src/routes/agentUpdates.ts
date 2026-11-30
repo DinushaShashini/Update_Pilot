@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAgent } from '../middleware/auth.js';
 import { compareVersions } from '../versions/compare.js';
+import { determinePackagesNeedingFetch } from '../metadata/cache.js';
 
 export const agentUpdateRouter = Router();
 
@@ -252,6 +253,40 @@ agentUpdateRouter.post(
 
         return { checkedCount, updatesAvailableCount, unknownCount };
       });
+
+      // Automatically queue package metadata fetch for newly discovered updates on this device
+      if (stats.updatesAvailableCount > 0) {
+        try {
+          const { packagesToFetch } = await determinePackagesNeedingFetch(device.id);
+          if (packagesToFetch.length > 0) {
+            const existingMetaJob = await prisma.scanJob.findFirst({
+              where: {
+                deviceId: device.id,
+                type: 'get_package_metadata',
+                status: { in: ['queued', 'running'] },
+              },
+            });
+            if (!existingMetaJob) {
+              const pkgIds = packagesToFetch.map((p) => p.packageId).slice(0, 20);
+              await prisma.scanJob.create({
+                data: {
+                  deviceId: device.id,
+                  requestedByUserId: job.requestedByUserId,
+                  type: 'get_package_metadata',
+                  status: 'queued',
+                  progressPercent: 0,
+                  progressStep: 'queued',
+                  progressMessage: `Queued metadata sync for ${pkgIds.length} package(s)`,
+                  appCount: pkgIds.length,
+                  skippedSteps: pkgIds,
+                },
+              });
+            }
+          }
+        } catch {
+          // Non-fatal in mock test environments
+        }
+      }
 
       res.status(200).json({
         success: true,

@@ -4,11 +4,19 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/install.ps1",
+      "destination": "/api"
+    },
+    {
+      "source": "/UpdatePilot-Agent-win-x64.zip",
+      "destination": "/api"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|install\\.ps1|UpdatePilot-Agent-win-x64\\.zip).*)",
       "destination": "/index.html"
     }
   ]

@@ -1034,6 +1034,7 @@ deviceDataRouter.get(
 interface ActivePairingCode {
   code: string;
   userId: string;
+  userEmail?: string;
   expiresAt: number;
   redeemed: boolean;
 }
@@ -1058,12 +1059,13 @@ export async function resolveActivePairingCode(code: string): Promise<(ActivePai
     });
     for (const evt of recentEvents) {
       const meta = evt.metadata && typeof evt.metadata === 'object' && !Array.isArray(evt.metadata)
-        ? (evt.metadata as { codeHash?: string; expiresAt?: number; redeemed?: boolean })
+        ? (evt.metadata as { codeHash?: string; expiresAt?: number; redeemed?: boolean; userEmail?: string })
         : null;
       if (meta && meta.codeHash === codeHash && evt.userId) {
         return {
           code,
           userId: evt.userId,
+          userEmail: meta.userEmail,
           expiresAt: Number(meta.expiresAt || 0),
           redeemed: Boolean(meta.redeemed),
           auditEventId: evt.id,
@@ -1127,28 +1129,30 @@ deviceDataRouter.post(
       for (let i = 0; i < 6; i++) {
         code += codeChars.charAt(Math.floor(Math.random() * codeChars.length));
       }
-      const expiresInSeconds = 900;
+      const expiresInSeconds = 300;
       const expiresAt = new Date(Date.now() + expiresInSeconds * 1000);
 
       activePairingCodes.set(code, {
         code,
         userId: user.id,
+        userEmail: user.email,
         expiresAt: expiresAt.getTime(),
         redeemed: false,
       });
 
       // Persist hashed code in PostgreSQL so stateless Vercel Serverless instances share pairing codes
       try {
-        await prisma.user.upsert({
-          where: { id: user.id },
-          update: {},
-          create: {
-            id: user.id,
-            email: user.email || 'dinusha@example.com',
-            role: 'USER',
-            passwordHash: 'cloud_session',
-          },
-        });
+        const existingUser = await prisma.user.findUnique({ where: { id: user.id } });
+        if (!existingUser) {
+          await prisma.user.create({
+            data: {
+              id: user.id,
+              email: user.email || `operator-${user.id.slice(0, 8)}@updatepilot.local`,
+              role: 'USER',
+              passwordHash: 'cloud_session',
+            },
+          });
+        }
         await prisma.auditEvent.create({
           data: {
             userId: user.id,
@@ -1156,6 +1160,7 @@ deviceDataRouter.post(
             entityType: 'devices',
             metadata: {
               codeHash: hashPairingCode(code),
+              userEmail: user.email,
               expiresAt: expiresAt.getTime(),
               redeemed: false,
             } as unknown as Prisma.InputJsonValue,

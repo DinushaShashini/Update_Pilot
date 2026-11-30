@@ -10,6 +10,14 @@ export default defineConfig({
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
+      '/install.ps1': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
+      '/UpdatePilot-Agent-win-x64.zip': {
+        target: 'http://localhost:3000',
+        changeOrigin: true,
+      },
     },
   },
   test: {

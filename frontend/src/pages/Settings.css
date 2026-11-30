@@ -596,3 +596,151 @@
   border-top: 1px solid var(--border);
   background-color: var(--bg-subtle);
 }
+
+/* Windows Agent 3-Step Guided Setup */
+.agent-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-top-revoke-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.agent-pair-state-line {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.agent-setup-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.agent-setup-heading {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.agent-setup-steps {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.agent-setup-steps strong {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.agent-zip-row {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.agent-zip-btn {
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.agent-cmd-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.agent-cmd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-cmd-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.agent-cmd-copy-btn {
+  background: none;
+  border: none;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.agent-cmd-copy-btn:hover {
+  background-color: var(--accent-bg);
+}
+
+.agent-cmd-copy-btn.copied {
+  color: var(--success);
+  background-color: var(--success-bg);
+}
+
+.agent-cmd-pre {
+  margin: 0;
+  padding: 13px 16px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-main);
+  background-color: #f8fafc;
+}
+
+.agent-cmd-pre code {
+  font-family: inherit;
+  white-space: pre;
+}
+
+.agent-warning-banner {
+  background-color: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+  border-radius: var(--radius-md);
+  padding: 11px 15px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.agent-warning-banner code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background-color: rgba(255, 255, 255, 0.65);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.agent-security-footnote {
+  font-size: 12px;
+  color: var(--text-subtle);
+  line-height: 1.5;
+  margin-top: 2px;
+}

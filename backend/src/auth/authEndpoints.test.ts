@@ -146,9 +146,38 @@ describe('Strict Authentication & Session Endpoints', () => {
     });
     const goodBody = (await goodLogin.json()) as {
       success: boolean;
-      data: { user: { email: string } };
+      data: { token: string; user: { email: string } };
     };
     assert.strictEqual(goodLogin.status, 200);
     assert.strictEqual(goodBody.data.user.email, uniqueEmail);
+
+    // Newly registered operator must NOT see another user's devices or updates
+    const userBOverviewRes = await fetch(`${baseUrl}/api/overview`, {
+      headers: { Authorization: `Bearer ${goodBody.data.token}` },
+    });
+    const userBOverview = (await userBOverviewRes.json()) as {
+      success: boolean;
+      data: { totalApps: number; updatesAvailableCount: number; device: unknown };
+    };
+    assert.strictEqual(userBOverviewRes.status, 200);
+    assert.strictEqual(userBOverview.data.totalApps, 0);
+    assert.strictEqual(userBOverview.data.updatesAvailableCount, 0);
+    assert.strictEqual(userBOverview.data.device, null);
+  });
+
+  it('serves the Windows PowerShell installer at GET /install.ps1 and downloadable agent ZIP at GET /api/agent/UpdatePilot-Agent-win-x64.zip', async () => {
+    const installerRes = await fetch(`${baseUrl}/install.ps1`);
+    const scriptText = await installerRes.text();
+    assert.strictEqual(installerRes.status, 200);
+    assert.ok(scriptText.includes('Expand-Archive'));
+    assert.ok(scriptText.includes('UpdatePilot.Agent.exe'));
+
+    const zipRes = await fetch(`${baseUrl}/api/agent/UpdatePilot-Agent-win-x64.zip`);
+    assert.strictEqual(zipRes.status, 200);
+    assert.strictEqual(zipRes.headers.get('content-type'), 'application/zip');
+    const zipBytes = Buffer.from(await zipRes.arrayBuffer());
+    // Standard PKZIP local header magic signature PK\x03\x04
+    assert.strictEqual(zipBytes.readUInt32LE(0), 0x04034b50);
+    assert.ok(zipBytes.length > 500);
   });
 });
