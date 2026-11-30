@@ -1191,3 +1191,10 @@ export async function startLocalHostWorker(): Promise<void> {
     void processPendingLocalJobs();
   }, 3000);
 }
+
+export function stopLocalHostWorker(): void {
+  if (workerTimer) {
+    clearInterval(workerTimer);
+    workerTimer = null;
+  }
+}
