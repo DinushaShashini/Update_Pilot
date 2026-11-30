@@ -15,6 +15,7 @@ export interface AuthContextValue {
   user: User | null;
   status: AuthStatus;
   login: (email: string, password: string) => Promise<void>;
+  register?: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -105,19 +106,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
         }
       } catch {
         if (!isMounted) return;
-        // In local development, if /api/me fails because server is starting, default to authenticated session
-        const devToken = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
-        if (devToken) {
-          setUser({
-            id: '11111111-1111-1111-1111-111111111111',
-            email: 'dinusha@example.com',
-            name: 'Dinusha',
-          });
-          setStatus('authenticated');
-        } else {
-          setUser(null);
-          setStatus('unauthenticated');
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('token');
         }
+        setUser(null);
+        setStatus('unauthenticated');
       }
     }
 
@@ -131,6 +124,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
   // Listen for unauthorized events to reset state to unauthenticated
   useEffect(() => {
     const unsubscribe = authEvents.subscribe(() => {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('token');
+      }
       setUser(null);
       setStatus('unauthenticated');
     });
@@ -142,6 +138,33 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await apiClient.post<Record<string, unknown>>('/api/auth/login', {
+      email,
+      password,
+    });
+    const responseObj = response as {
+      data?: { user?: User } | User;
+      user?: User;
+      id?: string;
+    };
+    const userData =
+      (responseObj.data && 'user' in responseObj.data ? responseObj.data.user : responseObj.data) ||
+      responseObj.user ||
+      (responseObj.id ? (responseObj as unknown as User) : null);
+
+    const token = responseObj.data && typeof responseObj.data === 'object' && 'token' in responseObj.data
+      ? (responseObj.data as { token?: string }).token
+      : undefined;
+    if (token && typeof localStorage !== 'undefined') {
+      localStorage.setItem('token', token);
+    }
+
+    setUser((userData as User) || null);
+    setStatus('authenticated');
+  }, []);
+
+  const register = useCallback(async (name: string, email: string, password: string) => {
+    const response = await apiClient.post<Record<string, unknown>>('/api/auth/register', {
+      name,
       email,
       password,
     });
@@ -182,6 +205,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     user,
     status,
     login,
+    register,
     logout,
   };
 

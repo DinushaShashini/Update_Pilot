@@ -1,9 +1,18 @@
+import crypto from 'node:crypto';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
-import { env } from './config/env.js';
+import { env, isDatabaseConfigured } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { prisma } from './lib/prisma.js';
-import { signToken } from './middleware/auth.js';
+import { signToken, verifyToken } from './middleware/auth.js';
+import {
+  DEFAULT_ADMIN_EMAIL,
+  DEFAULT_ADMIN_ID,
+  DEFAULT_ADMIN_PASSWORD,
+  hashPasswordScrypt,
+  isLegacyPlaceholderHash,
+  verifyPasswordScrypt,
+} from './auth/scryptPassword.js';
 import { scanRouter } from './routes/scans.js';
 import { agentJobRouter } from './routes/agentJobs.js';
 import { agentScanRouter } from './routes/agentScans.js';
@@ -53,67 +62,294 @@ app.use('/api/v1', agentMetadataRouter);
 // Body parsing
 app.use(express.json());
 
-// Auth & Session endpoints (seamless auto-login in dev)
-app.get('/api/me', async (_req: Request, res: Response) => {
-  const userId = '11111111-1111-1111-1111-111111111111';
-  const email = 'dinusha@example.com';
-  try {
+interface MemoryUserRecord {
+  id: string;
+  email: string;
+  name: string;
+  role: 'USER' | 'ADMIN';
+  passwordHash: string;
+}
+
+const inMemoryUsers = new Map<string, MemoryUserRecord>([
+  [
+    DEFAULT_ADMIN_EMAIL,
+    {
+      id: DEFAULT_ADMIN_ID,
+      email: DEFAULT_ADMIN_EMAIL,
+      name: 'Dinusha',
+      role: 'ADMIN',
+      passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
+    },
+  ],
+]);
+
+function deriveDisplayName(email: string, customName?: string): string {
+  if (customName && customName.trim()) {
+    return customName.trim();
+  }
+  if (email.toLowerCase() === DEFAULT_ADMIN_EMAIL) {
+    return 'Dinusha';
+  }
+  const localPart = email.split('@')[0] || 'User';
+  return localPart.charAt(0).toUpperCase() + localPart.slice(1);
+}
+
+async function ensureDefaultAdminInDb(): Promise<void> {
+  if (!isDatabaseConfigured) return;
+  const existing = await prisma.user.findUnique({
+    where: { email: DEFAULT_ADMIN_EMAIL },
+  });
+  if (!existing) {
     await prisma.user.upsert({
-      where: { id: userId },
-      update: {},
+      where: { id: DEFAULT_ADMIN_ID },
+      update: {
+        email: DEFAULT_ADMIN_EMAIL,
+        passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
+      },
       create: {
-        id: userId,
-        email,
-        role: 'USER',
-        passwordHash: 'dummy_dev_hash',
+        id: DEFAULT_ADMIN_ID,
+        email: DEFAULT_ADMIN_EMAIL,
+        role: 'ADMIN',
+        passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
       },
     });
-  } catch {
-    // Graceful fallback for mock tests
+  } else if (isLegacyPlaceholderHash(existing.passwordHash)) {
+    await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
+      },
+    });
+  }
+}
+
+// Strict session verification — requires valid Bearer JWT
+app.get('/api/me', async (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
+    });
+    return;
   }
 
-  const token = signToken({ sub: userId, email });
+  const token = authHeader.slice(7).trim();
+  const payload = verifyToken(token);
+  if (!payload) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_TOKEN', message: 'Invalid or expired session token' },
+    });
+    return;
+  }
+
+  let role: string = 'USER';
+  let email = payload.email;
+  let userId = payload.sub;
+  const memRecord = inMemoryUsers.get(email.toLowerCase());
+
+  if (isDatabaseConfigured) {
+    try {
+      const dbUser = await prisma.user.findUnique({ where: { id: payload.sub } });
+      if (dbUser) {
+        userId = dbUser.id;
+        email = dbUser.email;
+        role = dbUser.role;
+      }
+    } catch {
+      // Fallback to verified JWT claims when DB is unreachable
+    }
+  } else if (memRecord) {
+    role = memRecord.role;
+  }
+
   res.status(200).json({
     success: true,
     data: {
       user: {
         id: userId,
         email,
-        name: 'Dinusha',
-        role: 'USER',
+        name: deriveDisplayName(email, memRecord?.name),
+        role,
+      },
+    },
+  });
+});
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+  if (!rawEmail || !password) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Email and password are required' },
+    });
+    return;
+  }
+
+  let matchedUser: { id: string; email: string; role: string; passwordHash: string; name?: string } | null = null;
+  let usedDb = false;
+
+  if (isDatabaseConfigured) {
+    try {
+      await ensureDefaultAdminInDb();
+      const dbUser = await prisma.user.findUnique({ where: { email: rawEmail } });
+      usedDb = true;
+      if (dbUser) {
+        matchedUser = {
+          id: dbUser.id,
+          email: dbUser.email,
+          role: dbUser.role,
+          passwordHash: dbUser.passwordHash,
+          name: inMemoryUsers.get(rawEmail)?.name,
+        };
+      }
+    } catch {
+      usedDb = false;
+    }
+  }
+
+  if (!usedDb) {
+    const memUser = inMemoryUsers.get(rawEmail);
+    if (memUser) {
+      matchedUser = memUser;
+    }
+  }
+
+  if (!matchedUser) {
+    // Constant-work dummy hash calculation to mitigate timing enumeration
+    crypto.scryptSync(password, '00000000000000000000000000000000', 64);
+    res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+    });
+    return;
+  }
+
+  const isValid = verifyPasswordScrypt(password, matchedUser.passwordHash);
+  if (!isValid) {
+    res.status(401).json({
+      success: false,
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+    });
+    return;
+  }
+
+  const token = signToken({ sub: matchedUser.id, email: matchedUser.email });
+  res.status(200).json({
+    success: true,
+    data: {
+      user: {
+        id: matchedUser.id,
+        email: matchedUser.email,
+        name: deriveDisplayName(matchedUser.email, matchedUser.name),
+        role: matchedUser.role,
       },
       token,
     },
   });
 });
 
-app.post('/api/auth/login', async (req: Request, res: Response) => {
-  const userId = '11111111-1111-1111-1111-111111111111';
-  const email = (req.body?.email as string) || 'dinusha@example.com';
-  try {
-    await prisma.user.upsert({
-      where: { id: userId },
-      update: {},
-      create: {
-        id: userId,
-        email,
-        role: 'USER',
-        passwordHash: 'dummy_dev_hash',
-      },
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!rawEmail || !emailRegex.test(rawEmail)) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Please enter a valid email address' },
     });
-  } catch {
-    // Graceful fallback
+    return;
   }
 
-  const token = signToken({ sub: userId, email });
-  res.status(200).json({
+  if (!password || password.length < 8 || password.length > 128) {
+    res.status(400).json({
+      success: false,
+      error: { code: 'VALIDATION_ERROR', message: 'Password must be between 8 and 128 characters' },
+    });
+    return;
+  }
+
+  const passwordHash = hashPasswordScrypt(password);
+  const displayName = deriveDisplayName(rawEmail, rawName);
+
+  if (isDatabaseConfigured) {
+    try {
+      await ensureDefaultAdminInDb();
+      const existing = await prisma.user.findUnique({ where: { email: rawEmail } });
+      if (existing) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists' },
+        });
+        return;
+      }
+
+      const created = await prisma.user.create({
+        data: {
+          email: rawEmail,
+          passwordHash,
+          role: 'USER',
+        },
+      });
+
+      inMemoryUsers.set(rawEmail, {
+        id: created.id,
+        email: created.email,
+        name: displayName,
+        role: created.role,
+        passwordHash,
+      });
+
+      const token = signToken({ sub: created.id, email: created.email });
+      res.status(201).json({
+        success: true,
+        data: {
+          user: {
+            id: created.id,
+            email: created.email,
+            name: displayName,
+            role: created.role,
+          },
+          token,
+        },
+      });
+      return;
+    } catch {
+      // Fall through to in-memory store if cloud DB schema is not initialized
+    }
+  }
+
+  if (inMemoryUsers.has(rawEmail)) {
+    res.status(409).json({
+      success: false,
+      error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists' },
+    });
+    return;
+  }
+
+  const newUser: MemoryUserRecord = {
+    id: crypto.randomUUID(),
+    email: rawEmail,
+    name: displayName,
+    role: 'USER',
+    passwordHash,
+  };
+  inMemoryUsers.set(rawEmail, newUser);
+
+  const token = signToken({ sub: newUser.id, email: newUser.email });
+  res.status(201).json({
     success: true,
     data: {
       user: {
-        id: userId,
-        email,
-        name: 'Dinusha',
-        role: 'USER',
+        id: newUser.id,
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
       },
       token,
     },

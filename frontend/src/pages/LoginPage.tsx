@@ -20,16 +20,12 @@ export const loginSchema = z.object({
 export type LoginFormData = z.infer<typeof loginSchema>;
 
 export const LoginPage: React.FC = () => {
-  const { login, status } = useAuth();
+  const { login, register, status } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const fromLocation = (location.state as { from?: { pathname?: string } })?.from?.pathname || '/';
-
-  if (status === 'authenticated') {
-    return <Navigate to={fromLocation} replace />;
-  }
-
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -39,6 +35,18 @@ export const LoginPage: React.FC = () => {
 
   const emailInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
+
+  const fromLocation = (location.state as { from?: { pathname?: string } })?.from?.pathname || '/';
+
+  if (status === 'authenticated') {
+    return <Navigate to={fromLocation} replace />;
+  }
+
+  const switchMode = (nextMode: 'login' | 'register') => {
+    setMode(nextMode);
+    setServerError(null);
+    setFieldErrors({});
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -73,7 +81,11 @@ export const LoginPage: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      await login(result.data.email, result.data.password);
+      if (mode === 'register' && register) {
+        await register(name.trim(), result.data.email, result.data.password);
+      } else {
+        await login(result.data.email, result.data.password);
+      }
       navigate(fromLocation, { replace: true });
     } catch (err: unknown) {
       setIsSubmitting(false);
@@ -82,6 +94,8 @@ export const LoginPage: React.FC = () => {
         if (err.status === 401) {
           // Never reveal whether an email exists - always generic
           setServerError('Invalid email or password');
+        } else if (err.status === 409) {
+          setServerError(err.message || 'An account with this email already exists.');
         } else if (err.status === 429) {
           const detail = err.details?.find(
             (d) => d.issue?.includes('seconds') || d.field === 'retry_after'
@@ -97,7 +111,6 @@ export const LoginPage: React.FC = () => {
         setServerError('Unable to connect to the server. Please check your network connection.');
       }
 
-      // Move focus to first field or server error area
       emailInputRef.current?.focus();
     }
   };
@@ -107,14 +120,18 @@ export const LoginPage: React.FC = () => {
       <main className="login-card" aria-labelledby="login-heading">
         <header className="login-header">
           <div className="login-logo" aria-hidden="true">
-            <div className="logo-badge" style={{ width: '42px', height: '42px', fontSize: '18px' }}>
+            <div className="logo-badge" style={{ width: '40px', height: '40px', fontSize: '15px' }}>
               UP
             </div>
           </div>
           <h1 id="login-heading" className="login-title">
-            Sign In to UpdatePilot
+            {mode === 'login' ? 'Sign In to UpdatePilot' : 'Create Your Account'}
           </h1>
-          <p className="login-subtitle">Fleet Software & WinGet Update Manager</p>
+          <p className="login-subtitle">
+            {mode === 'login'
+              ? 'Enter your credentials to access the fleet console'
+              : 'Set up an operator account for UpdatePilot'}
+          </p>
         </header>
 
         {serverError && (
@@ -129,6 +146,24 @@ export const LoginPage: React.FC = () => {
         )}
 
         <form onSubmit={handleSubmit} noValidate className="login-form">
+          {mode === 'register' && (
+            <div className="form-group">
+              <label htmlFor="full-name" className="form-label">
+                Full Name
+              </label>
+              <input
+                id="full-name"
+                type="text"
+                autoComplete="name"
+                className="form-input"
+                placeholder="Operator name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={isSubmitting}
+              />
+            </div>
+          )}
+
           <div className="form-group">
             <label htmlFor="email" className="form-label">
               Email Address
@@ -143,7 +178,7 @@ export const LoginPage: React.FC = () => {
               aria-invalid={Boolean(fieldErrors.email)}
               aria-describedby={fieldErrors.email ? 'email-error' : undefined}
               className={`form-input ${fieldErrors.email ? 'input-error' : ''}`}
-              placeholder="admin@example.com"
+              placeholder="dinusha@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={isSubmitting}
@@ -164,12 +199,12 @@ export const LoginPage: React.FC = () => {
                 id="password"
                 ref={passwordInputRef}
                 type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 required
                 aria-required="true"
                 aria-invalid={Boolean(fieldErrors.password)}
                 aria-describedby={fieldErrors.password ? 'password-error' : undefined}
-                className={`form-input ${fieldErrors.password ? 'input-error' : ''}`}
+                className={`form-input password-input ${fieldErrors.password ? 'input-error' : ''}`}
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -207,13 +242,43 @@ export const LoginPage: React.FC = () => {
             {isSubmitting ? (
               <>
                 <span className="spinner-sm" aria-hidden="true" />
-                <span>Signing in...</span>
+                <span>{mode === 'login' ? 'Signing in...' : 'Creating account...'}</span>
               </>
             ) : (
-              <span>Sign In</span>
+              <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
             )}
           </button>
         </form>
+
+        {register && (
+          <div className="login-footer">
+            {mode === 'login' ? (
+              <p className="login-switch-prompt">
+                Need an operator account?{' '}
+                <button
+                  type="button"
+                  className="login-switch-btn"
+                  onClick={() => switchMode('register')}
+                  disabled={isSubmitting}
+                >
+                  Create account
+                </button>
+              </p>
+            ) : (
+              <p className="login-switch-prompt">
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  className="login-switch-btn"
+                  onClick={() => switchMode('login')}
+                  disabled={isSubmitting}
+                >
+                  Sign in instead
+                </button>
+              </p>
+            )}
+          </div>
+        )}
       </main>
     </div>
   );

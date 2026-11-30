@@ -7,6 +7,7 @@ import { isValidWinGetPackageId } from '../matching/exact.js';
 import { matchDeviceApplications } from '../matching/service.js';
 import { determinePackagesNeedingFetch, upsertPackageMetadata } from '../metadata/cache.js';
 import { compareVersions } from '../versions/compare.js';
+import { DEFAULT_ADMIN_PASSWORD, hashPasswordScrypt } from '../auth/scryptPassword.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -267,8 +268,8 @@ export async function connectLocalHostDevice(userId: string = LOCAL_USER_ID) {
     create: {
       id: userId,
       email: LOCAL_USER_EMAIL,
-      role: 'USER',
-      passwordHash: 'local_host_mode',
+      role: 'ADMIN',
+      passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
     },
   });
 
@@ -315,8 +316,8 @@ export async function ensureLocalHostHeartbeat(): Promise<{ deviceId: string; is
       create: {
         id: LOCAL_USER_ID,
         email: LOCAL_USER_EMAIL,
-        role: 'USER',
-        passwordHash: 'local_host_mode',
+        role: 'ADMIN',
+        passwordHash: hashPasswordScrypt(DEFAULT_ADMIN_PASSWORD),
       },
     });
 
