@@ -1,17 +1,36 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { isDatabaseConfigured } from '../config/env.js';
+import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getMatchReasonMetadata } from '../matching/reasons.js';
 
 export const cloudSandboxRouter = Router();
 
-// Skip this router completely unless running on Vercel without an external DATABASE_URL configured
-cloudSandboxRouter.use((_req: Request, _res: Response, next: NextFunction) => {
-  if (!process.env.VERCEL || isDatabaseConfigured) {
+// Activate on Vercel whenever no external DB is configured OR the cloud DB has 0 paired devices yet
+cloudSandboxRouter.use(async (req: Request, _res: Response, next: NextFunction) => {
+  if (!process.env.VERCEL) {
     next('router');
     return;
   }
+
+  if (isDatabaseConfigured) {
+    // Always let real DB-backed pairing token creation run when cloud DB is attached
+    if (req.path.includes('/pairing-token')) {
+      next('router');
+      return;
+    }
+    try {
+      const pairedDevices = await prisma.device.count();
+      if (pairedDevices > 0) {
+        next('router');
+        return;
+      }
+    } catch {
+      // If cloud DB tables aren't initialized yet, serve interactive cloud workspace gracefully
+    }
+  }
+
   next();
 });
 
