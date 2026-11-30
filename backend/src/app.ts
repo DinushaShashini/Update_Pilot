@@ -21,7 +21,6 @@ import { agentMetadataRouter } from './routes/agentMetadata.js';
 import { deviceDataRouter } from './routes/deviceData.js';
 import { updatePreviewRouter } from './routes/updatePreview.js';
 import { agentBootstrapRouter } from './routes/agentBootstrap.js';
-import { cloudSandboxRouter } from './cloudSandbox/sandbox.js';
 
 export const app = express();
 
@@ -392,11 +391,10 @@ app.get('/api/health', async (_req: Request, res: Response) => {
   });
 });
 
-// Scan jobs and device data routes (cloudSandboxRouter activates only on Vercel when no external DB is attached)
+// Agent installer, scan jobs, and strictly per-user device data routes
 app.use('/', agentBootstrapRouter);
 app.use('/api', agentBootstrapRouter);
 app.use('/api/v1', agentBootstrapRouter);
-app.use('/api', cloudSandboxRouter);
 app.use('/api', scanRouter);
 app.use('/api', agentJobRouter);
 app.use('/api', deviceDataRouter);

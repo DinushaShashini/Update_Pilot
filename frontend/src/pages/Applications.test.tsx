@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Applications } from './Applications';
 import * as appsApi from '../api/applications';
+import * as devicesApi from '../api/devices';
 
 describe('Applications Inventory Screen', () => {
   const mockApplications: appsApi.Application[] = [
@@ -53,6 +54,17 @@ describe('Applications Inventory Screen', () => {
       success: true,
       scanId: 'scan-123',
     });
+    vi.spyOn(devicesApi, 'fetchDevicesList').mockResolvedValue([
+      {
+        id: 'dev-paired-1',
+        name: 'DESKTOP-PAIRED',
+        hostname: 'DESKTOP-PAIRED',
+        os: 'Windows 11',
+        agentVersion: '1.3.0',
+        status: 'ONLINE',
+        lastSeenAt: new Date().toISOString(),
+      },
+    ]);
   });
 
   afterEach(() => {
@@ -146,6 +158,20 @@ describe('Applications Inventory Screen', () => {
     });
 
     expect(screen.getByRole('status').textContent).toMatch(/scan initiated successfully/i);
+  });
+
+  it('disables Scan now and Check for updates buttons until a Windows agent is paired', async () => {
+    vi.spyOn(devicesApi, 'fetchDevicesList').mockResolvedValue([]);
+    render(<Applications />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('app-row-Git.Git')).toBeDefined();
+    });
+
+    const scanBtn = screen.getByRole('button', { name: /trigger scan now/i }) as HTMLButtonElement;
+    const checkBtn = screen.getByTestId('check-updates-btn') as HTMLButtonElement;
+    expect(scanBtn.disabled).toBe(true);
+    expect(checkBtn.disabled).toBe(true);
   });
 
   it('renders empty state when no applications are discovered', async () => {

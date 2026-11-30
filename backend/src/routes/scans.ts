@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { isDatabaseConfigured } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { determinePackagesNeedingFetch } from '../metadata/cache.js';
@@ -44,13 +45,24 @@ async function createDeviceJob(
   res: Response
 ): Promise<void> {
   try {
-    // 1. Verify device exists and belongs to the authenticated user
+    // 1. Verify device exists, belongs to the authenticated user, and has an active paired agent
     const device = await resolveDevice(deviceId, userId);
 
     if (!device) {
       res.status(404).json({
         success: false,
         error: { code: 'DEVICE_NOT_FOUND', message: 'Device not found' },
+      });
+      return;
+    }
+
+    if ((device.status || '').toUpperCase() !== 'ONLINE') {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'AGENT_NOT_ONLINE',
+          message: 'Windows Agent must be paired and online before scanning. Pair and start the agent in Settings.',
+        },
       });
       return;
     }
@@ -124,18 +136,32 @@ async function createDeviceJob(
 
 // POST /api/devices/:id/scans & POST /api/scans - Queue a new scan job for a device
 scanRouter.post(['/devices/:id/scans', '/v1/devices/:id/scans', '/scans', '/v1/scans'], requireAuth, async (req: Request, res: Response): Promise<void> => {
+  if (process.env.VERCEL && !isDatabaseConfigured) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'AGENT_NOT_PAIRED',
+        message: 'Windows Agent must be paired before scanning. Pair your device in Settings first.',
+      },
+    });
+    return;
+  }
+
   let targetDeviceId = req.params.id ? String(req.params.id) : (req.body?.deviceId ? String(req.body.deviceId) : null);
   if (!targetDeviceId || targetDeviceId === 'default') {
     const firstDevice = await prisma.device.findFirst({
       where: { userId: req.user!.id },
       orderBy: { createdAt: 'desc' },
     });
-    if (firstDevice) {
+    if (firstDevice && (firstDevice.status || '').toUpperCase() === 'ONLINE') {
       targetDeviceId = firstDevice.id;
     } else {
-      res.status(404).json({
+      res.status(403).json({
         success: false,
-        error: { code: 'DEVICE_NOT_FOUND', message: 'No registered device found' },
+        error: {
+          code: 'AGENT_NOT_PAIRED',
+          message: 'Scanning is not allowed until your Windows Agent is paired and online in Settings.',
+        },
       });
       return;
     }
@@ -145,18 +171,32 @@ scanRouter.post(['/devices/:id/scans', '/v1/devices/:id/scans', '/scans', '/v1/s
 
 // POST /api/devices/:id/update-checks & POST /api/update-checks - Queue a new check_updates job for a device
 scanRouter.post(['/devices/:id/update-checks', '/v1/devices/:id/update-checks', '/update-checks', '/v1/update-checks'], requireAuth, async (req: Request, res: Response): Promise<void> => {
+  if (process.env.VERCEL && !isDatabaseConfigured) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'AGENT_NOT_PAIRED',
+        message: 'Windows Agent must be paired before checking updates. Pair your device in Settings first.',
+      },
+    });
+    return;
+  }
+
   let targetDeviceId = req.params.id ? String(req.params.id) : (req.body?.deviceId ? String(req.body.deviceId) : null);
   if (!targetDeviceId || targetDeviceId === 'default') {
     const firstDevice = await prisma.device.findFirst({
       where: { userId: req.user!.id },
       orderBy: { createdAt: 'desc' },
     });
-    if (firstDevice) {
+    if (firstDevice && (firstDevice.status || '').toUpperCase() === 'ONLINE') {
       targetDeviceId = firstDevice.id;
     } else {
-      res.status(404).json({
+      res.status(403).json({
         success: false,
-        error: { code: 'DEVICE_NOT_FOUND', message: 'No registered device found' },
+        error: {
+          code: 'AGENT_NOT_PAIRED',
+          message: 'Checking updates is not allowed until your Windows Agent is paired and online in Settings.',
+        },
       });
       return;
     }

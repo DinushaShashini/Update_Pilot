@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { UpdateItem } from '../api/updates';
 import { fetchPendingUpdates, approveUpdate, rejectUpdate } from '../api/updates';
+import type { Device } from '../api/devices';
+import { fetchDevicesList } from '../api/devices';
 import { fetchScanJob } from '../api/scans';
 import { CheckUpdatesController } from '../components/CheckUpdatesController';
 import { ReleaseInfoSection } from '../components/ReleaseInfoSection';
@@ -24,6 +26,7 @@ function formatSourceLabel(src?: string | null): string {
 
 export const Updates: React.FC = () => {
   const [updates, setUpdates] = useState<UpdateItem[]>([]);
+  const [activeDevice, setActiveDevice] = useState<Device | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -33,6 +36,16 @@ export const Updates: React.FC = () => {
   const [isSubmittingApproval, setIsSubmittingApproval] = useState<boolean>(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
+  const loadAgentState = async () => {
+    try {
+      const list = await fetchDevicesList();
+      const onlineDev = (list || []).find((d) => (d.status || '').toUpperCase() === 'ONLINE') || null;
+      setActiveDevice(onlineDev);
+    } catch {
+      setActiveDevice(null);
+    }
+  };
 
   const loadUpdates = async () => {
     setIsLoading(true);
@@ -49,6 +62,7 @@ export const Updates: React.FC = () => {
 
   useEffect(() => {
     loadUpdates();
+    loadAgentState();
   }, []);
 
   // Keyboard navigation: Escape closes approval dialog
@@ -156,7 +170,8 @@ export const Updates: React.FC = () => {
           </p>
         </div>
         <CheckUpdatesController
-          isOnline={true}
+          deviceId={activeDevice?.id}
+          isOnline={Boolean(activeDevice)}
           onCheckSuccess={loadUpdates}
           buttonAriaLabel="Check for updates"
         />

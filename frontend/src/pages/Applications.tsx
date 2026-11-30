@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { Application, ApplicationsFilterParams, MatchStatus, AppUpdateStatus } from '../api/applications';
 import { fetchApplications } from '../api/applications';
+import type { Device } from '../api/devices';
+import { fetchDevicesList } from '../api/devices';
 import { ScanNowController } from '../components/ScanNowController';
 import { CheckUpdatesController } from '../components/CheckUpdatesController';
 import { ReleaseInfoSection } from '../components/ReleaseInfoSection';
@@ -174,6 +176,17 @@ export const Applications: React.FC = () => {
 
   // Slide-over Details Panel
   const [selectedApp, setSelectedApp] = useState<Application | null>(null);
+  const [activeDevice, setActiveDevice] = useState<Device | null>(null);
+
+  const loadAgentState = async () => {
+    try {
+      const list = await fetchDevicesList();
+      const onlineDev = (list || []).find((d) => (d.status || '').toUpperCase() === 'ONLINE') || null;
+      setActiveDevice(onlineDev);
+    } catch {
+      setActiveDevice(null);
+    }
+  };
 
   const loadData = async () => {
     setIsLoading(true);
@@ -194,6 +207,7 @@ export const Applications: React.FC = () => {
 
   useEffect(() => {
     loadData();
+    loadAgentState();
   }, [statusFilter, sourceFilter]);
 
   // Keyboard navigation: Escape key closes popover or slide-over details panel
@@ -269,12 +283,14 @@ export const Applications: React.FC = () => {
         </div>
         <div className="header-actions">
           <CheckUpdatesController
-            isOnline={true}
+            deviceId={activeDevice?.id}
+            isOnline={Boolean(activeDevice)}
             onCheckSuccess={loadData}
             buttonAriaLabel="Check for updates"
           />
           <ScanNowController
-            isOnline={true}
+            deviceId={activeDevice?.id}
+            isOnline={Boolean(activeDevice)}
             onScanSuccess={loadData}
             buttonAriaLabel="Trigger scan now"
           />

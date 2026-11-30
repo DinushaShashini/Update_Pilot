@@ -163,6 +163,25 @@ describe('Strict Authentication & Session Endpoints', () => {
     assert.strictEqual(userBOverview.data.totalApps, 0);
     assert.strictEqual(userBOverview.data.updatesAvailableCount, 0);
     assert.strictEqual(userBOverview.data.device, null);
+
+    // Unpaired user MUST NOT be allowed to trigger scans or update checks (403 AGENT_NOT_PAIRED)
+    const unpairedScanRes = await fetch(`${baseUrl}/api/scans`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${goodBody.data.token}` },
+    });
+    const unpairedScanBody = (await unpairedScanRes.json()) as {
+      success: boolean;
+      error: { code: string };
+    };
+    assert.strictEqual(unpairedScanRes.status, 403);
+    assert.strictEqual(unpairedScanBody.success, false);
+    assert.strictEqual(unpairedScanBody.error.code, 'AGENT_NOT_PAIRED');
+
+    const unpairedCheckRes = await fetch(`${baseUrl}/api/update-checks`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${goodBody.data.token}` },
+    });
+    assert.strictEqual(unpairedCheckRes.status, 403);
   });
 
   it('serves the Windows PowerShell installer at GET /install.ps1 and downloadable agent ZIP at GET /api/agent/UpdatePilot-Agent-win-x64.zip', async () => {

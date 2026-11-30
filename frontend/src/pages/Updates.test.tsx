@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { Updates } from './Updates';
 import * as updatesApi from '../api/updates';
+import * as devicesApi from '../api/devices';
 
 describe('Software Updates & Approval Gate Screen', () => {
   const mockUpdates: updatesApi.UpdateItem[] = [
@@ -51,6 +52,7 @@ describe('Software Updates & Approval Gate Screen', () => {
       const match = mockUpdates.find(u => u.id === id);
       return match ? { ...match, status: 'REJECTED' } : mockUpdates[0];
     });
+    vi.spyOn(devicesApi, 'fetchDevicesList').mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -68,8 +70,10 @@ describe('Software Updates & Approval Gate Screen', () => {
     expect(screen.getByText(/explicit user approval gate/i)).toBeDefined();
     expect(screen.getByText(/2 updates awaiting explicit user approval/i)).toBeDefined();
 
-    // Verify "Check for updates" button is present and no install button exists yet
-    expect(screen.getByTestId('check-updates-btn')).toBeDefined();
+    // Verify "Check for updates" button is present, disabled when unpaired, and no install button exists yet
+    const checkBtn = screen.getByTestId('check-updates-btn') as HTMLButtonElement;
+    expect(checkBtn).toBeDefined();
+    expect(checkBtn.disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /^install/i })).toBeNull();
   });
 

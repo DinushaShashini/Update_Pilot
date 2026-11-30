@@ -344,15 +344,7 @@ export async function ensureLocalHostHeartbeat(): Promise<{ deviceId: string; is
       return { deviceId: existingLocal.id, isNewlyProvisioned: false };
     }
 
-    const totalDevices = await prisma.device.count({
-      where: { userId: LOCAL_USER_ID },
-    });
-
-    if (totalDevices === 0) {
-      const created = await connectLocalHostDevice(LOCAL_USER_ID);
-      return { deviceId: created.id, isNewlyProvisioned: true };
-    }
-
+    // Never auto-pair before explicit user pairing
     return null;
   } catch {
     return null;
